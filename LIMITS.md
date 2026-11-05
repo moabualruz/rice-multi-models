@@ -4,7 +4,7 @@ These limits describe the current source behavior. They are not platform or rele
 
 | Area | Current limit |
 | --- | --- |
-| Managed policy | The mod does not make permission decisions or replace managed policy. Claude Code retains permission processing in every mode, including auto mode, and decides whether to admit `SubagentHandback`. |
+| Managed policy | Claude Code retains native and managed permission processing in every mode, including auto mode, and decides whether to admit `SubagentHandback`. The mod does not override native denial or managed permission ceilings. After native `ask`, the WebFetch replacement may request scoped one-time approval for the exact checked action; that approval does not persist as a permission grant. |
 | Safe mode | No separate safe-mode behavior is implemented or qualified by this mod. Claude Code's native controls remain authoritative. |
 | Takeover | There is no global conversation or inference takeover mode. The mod handles supported plugin hooks in process; Claude Code retains orchestration, native agent dispatch, tool execution, permission ceilings, and conversation storage. Native Claude routes remain native. WebSearch and WebFetch have explicit hook-based integrations with native Claude fallback stages described below. |
 | VS Code panel | No VS Code panel is provided or qualified. |
