@@ -1,6 +1,6 @@
 # Product limits
 
-These limits describe the current source behavior. They are not platform or release qualification evidence. Release notes must also name the exact qualified Claude Code version and its native capability baseline.
+These limits describe the current source behavior. They are not platform or release qualification evidence. This file does not itself establish qualification for a Claude Code version or native capability baseline.
 
 | Area | Current limit |
 | --- | --- |
