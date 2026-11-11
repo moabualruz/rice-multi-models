@@ -58,36 +58,60 @@ async function atomicWrite(file: string, data: unknown): Promise<void> {
 /** How long a writer waits for the lock: inside the 10 s the hook gives the whole helper, so a busy lock is reported by name. */
 export const LOCK_WAIT_MS = 7_000
 
-/** The loopback port that is this config directory's picker lock, in the dynamic range: one port per physical directory, however it is reached. */
+const LOCK_PORT_START = 49152
+const LOCK_PORT_COUNT = 16384
+const LOCK_PORT_ATTEMPTS = 32
+const LOCK_PORT_STRIDE = 513
+
+/** Stable base port from which this config directory's lock candidate sequence starts. */
 export async function pickerLockPort(configDir: string): Promise<number> {
-  return 49152 + createHash('sha256').update(await realpath(configDir)).digest().readUInt32BE(0) % 16384
+  return LOCK_PORT_START + createHash('sha256').update(await realpath(configDir)).digest().readUInt32BE(0) % LOCK_PORT_COUNT
 }
 
+/** Candidate order samples the range so contiguous excluded blocks do not exhaust the retry budget.
+ * If exclusion availability changes during a sync, writers can select different ports and overlap. */
+export async function pickerLockCandidates(configDir: string): Promise<number[]> {
+  const baseOffset = (await pickerLockPort(configDir)) - LOCK_PORT_START
+  return Array.from({ length: LOCK_PORT_ATTEMPTS }, (_, offset) => LOCK_PORT_START + (baseOffset + offset * LOCK_PORT_STRIDE) % LOCK_PORT_COUNT)
+}
+
+const createPickerLockServer = () => createServer(socket => socket.destroy())
+
 /**
- * Takes the picker lock by listening on its loopback port: one process holds it at a time, and the operating system
- * frees it the moment the holder exits, crashes or is killed, so a lock is never left behind and never reclaimed.
+ * Takes the picker lock by listening on the config directory's deterministic port sequence: one process holds the
+ * first usable port at a time, and the operating system frees it when the holder exits or crashes.
  */
-async function acquire(configDir: string): Promise<Server> {
-  const port = await pickerLockPort(configDir)
+async function acquire(configDir: string, serverFactory: () => Server): Promise<Server> {
+  const ports = await pickerLockCandidates(configDir)
   const deadline = Date.now() + LOCK_WAIT_MS
-  for (;;) {
-    const server = createServer(socket => socket.destroy())
-    try {
-      await new Promise<void>((resolve, reject) => {
-        server.once('error', reject)
-        server.listen({ host: '127.0.0.1', port, exclusive: true }, () => resolve())
-      })
-      return server
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'EADDRINUSE') throw new Error(`The picker lock (127.0.0.1:${port}) could not be taken: ${(error as NodeJS.ErrnoException).code ?? 'unknown error'}; nothing was overwritten`)
-      if (Date.now() >= deadline) throw new Error(`Picker sync lock is busy: another session is writing the picker, or another program holds 127.0.0.1:${port}; retry /rice-models setup repair`)
-      await pause(25)
+  let lastRefusal = 'unknown error'
+  for (const port of ports) {
+    for (;;) {
+      const server = serverFactory()
+      try {
+        await new Promise<void>((resolve, reject) => {
+          server.once('error', reject)
+          server.listen({ host: '127.0.0.1', port, exclusive: true }, () => resolve())
+        })
+        return server
+      } catch (error) {
+        const code = (error as NodeJS.ErrnoException).code
+        // These errors indicate OS-level refusals; contention reports EADDRINUSE and must stay on this port.
+        if (code === 'EACCES' || process.platform === 'win32' && code === 'EPERM') {
+          lastRefusal = code
+          break
+        }
+        if (code !== 'EADDRINUSE') throw new Error(`The picker lock (127.0.0.1:${port}) could not be taken: ${code ?? 'unknown error'}; nothing was overwritten`)
+        if (Date.now() >= deadline) throw new Error(`Picker sync lock is busy: another session is writing the picker, or another program holds 127.0.0.1:${port}; retry /rice-models setup repair`)
+        await pause(25)
+      }
     }
   }
+  throw new Error(`The picker lock could not be taken: the operating system refused all ${ports.length} derived ports in ${LOCK_PORT_START}-${LOCK_PORT_START + LOCK_PORT_COUNT - 1} (last error: ${lastRefusal}); nothing was overwritten`)
 }
 
 /** Serializes startup writers, rereads under the lock, and owns only exact rows it wrote. */
-export async function syncPicker(input: PickerSyncInput): Promise<PickerSyncResult> {
+export async function syncPicker(input: PickerSyncInput, serverFactory: () => Server = createPickerLockServer): Promise<PickerSyncResult> {
   if (!input || typeof input.configDir !== 'string' || !path.isAbsolute(input.configDir) || !Array.isArray(input.rows) || input.rows.some(row => !object(row) || typeof row.model !== 'string' || typeof row.label !== 'string')) {
     return { ok: false, changed: false, count: 0, path: '', error: 'sync-picker requires an absolute configDir and valid rows' }
   }
@@ -96,7 +120,7 @@ export async function syncPicker(input: PickerSyncInput): Promise<PickerSyncResu
   let lock: Server | undefined
   try {
     await mkdir(input.configDir, { recursive: true })
-    lock = await acquire(input.configDir)
+    lock = await acquire(input.configDir, serverFactory)
     const settings = await readJson(file, {})
     const ownedJson = await readJson(record, { version: 1, rows: [], edited: [] })
     if (ownedJson.version !== 1 || !Array.isArray(ownedJson.rows) || ownedJson.rows.some(row => !object(row) || typeof row.model !== 'string') || !Array.isArray(ownedJson.edited) || ownedJson.edited.some(id => typeof id !== 'string')) throw new Error('Picker ownership record is malformed; nothing was overwritten')

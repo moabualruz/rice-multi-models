@@ -3,7 +3,7 @@ import { mkdtemp, mkdir, readFile, writeFile, rm, readdir, symlink, chmod, realp
 import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { pickerLockPort, syncPicker } from '../helper/picker-settings'
+import { pickerLockCandidates, pickerLockPort, syncPicker } from '../helper/picker-settings'
 import { setupInfo, setupCodex } from '../helper/setup-info'
 import { opencodeEntries, opencodeKey } from '../helper/opencode-auth'
 import { absoluteExecutable, commandText, detectRuntime, setupSummary, startupNotice, syncPicker as wrapperSyncPicker, type RunPort, type Runtime } from '../hooks/setup'
@@ -26,6 +26,23 @@ const rows = [{ model: 'codex/gpt-6.1-sol', label: 'Codex default' }, { model: '
 async function temporary(work: (dir: string) => Promise<void>) {
   const dir = await mkdtemp(path.join(tmpdir(), 'rice-setup-test-'))
   try { await work(dir) } finally { await rm(dir, { force: true, recursive: true }) }
+}
+
+async function listenFirstAvailablePickerPort(configDir: string) {
+  for (const port of await pickerLockCandidates(configDir)) {
+    const holder = createServer()
+    try {
+      await new Promise<void>((resolve, reject) => {
+        holder.once('error', reject)
+        holder.listen({ host: '127.0.0.1', port, exclusive: true }, resolve)
+      })
+      return { port, holder }
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code
+      if (code !== 'EACCES' && !(process.platform === 'win32' && code === 'EPERM')) throw error
+    }
+  }
+  throw new Error('No bindable picker port found for test')
 }
 
 test('picker sync owns exact generated rows, preserves custom prefixed rows and unrelated settings, and is idempotent', async () => temporary(async configDir => {
@@ -237,8 +254,87 @@ test('a failed discovery keeps the env it wrote even when it owns no row or mode
   expect(await readFile(file, 'utf8')).toBe(written)
 }))
 
+test('a picker port refused with EACCES advances to the next derived port', async () => temporary(async configDir => {
+  const [basePort, nextPort] = await pickerLockCandidates(configDir)
+  const attemptedPorts: number[] = []
+  let refused = false
+  const lockServerFactory = () => {
+    const server = createServer(socket => socket.destroy())
+    const originalListen = server.listen.bind(server)
+    server.listen = function (...args: any[]) {
+      const options = args[0]
+      const port = options && typeof options === 'object' ? options.port : undefined
+      if (typeof port === 'number') attemptedPorts.push(port)
+      if (!refused && port === basePort) {
+        refused = true
+        const error = Object.assign(new Error('reserved port'), { code: 'EACCES' })
+        queueMicrotask(() => server.emit('error', error))
+        return server
+      }
+      return originalListen(...args as any)
+    } as typeof server.listen
+    return server
+  }
+  expect(await syncPicker({ configDir, rows }, lockServerFactory)).toMatchObject({ ok: true, count: rows.length })
+  expect(refused).toBe(true)
+  expect(attemptedPorts.slice(0, 2)).toEqual([basePort, nextPort])
+  expect(JSON.parse(await readFile(path.join(configDir, 'settings.json'), 'utf8')).modelPicker.options).toEqual(rows)
+}))
+
+function simulatedPickerBinds(refusal: (port: number, attempts: number[]) => string | undefined) {
+  const attempts: number[] = []
+  const factory = () => {
+    const server = createServer(socket => socket.destroy())
+    const originalListen = server.listen.bind(server)
+    server.listen = function (...args: any[]) {
+      const port = args[0].port as number
+      attempts.push(port)
+      const code = refusal(port, attempts)
+      if (code) {
+        queueMicrotask(() => server.emit('error', Object.assign(new Error('simulated bind refusal'), { code })))
+        return server
+      }
+      return originalListen(...args as any)
+    } as typeof server.listen
+    return server
+  }
+  return { attempts, factory }
+}
+
+test('picker sync escapes a 100-port excluded range', async () => temporary(async configDir => {
+  const base = await pickerLockPort(configDir)
+  const excluded = (port: number) => (port - base + 16384) % 16384 < 100
+  const { attempts, factory } = simulatedPickerBinds(port => excluded(port) ? 'EACCES' : undefined)
+  expect(await syncPicker({ configDir, rows }, factory)).toMatchObject({ ok: true, count: rows.length })
+  expect(attempts[0]).toBe(base)
+  expect((attempts[1] - base + 16384) % 16384).toBe(513)
+  expect(excluded(attempts[1])).toBe(false)
+  expect(JSON.parse(await readFile(path.join(configDir, 'settings.json'), 'utf8')).modelPicker.options).toEqual(rows)
+}))
+
+test('picker sync reports exhaustion without writing settings', async () => temporary(async configDir => {
+  const { attempts, factory } = simulatedPickerBinds(() => 'EACCES')
+  const result = await syncPicker({ configDir, rows }, factory)
+  expect(result).toMatchObject({ ok: false, changed: false, count: 0 })
+  expect(result.error).toContain('operating system refused all 32 derived ports in 49152-65535')
+  expect(result.error).toContain('last error: EACCES')
+  expect(attempts).toHaveLength(32)
+  expect(new Set(attempts).size).toBe(32)
+  expect(await readdir(configDir)).not.toContain('settings.json')
+}))
+
+test('contention after a reserved port retries the same fallback port', async () => temporary(async configDir => {
+  const base = await pickerLockPort(configDir)
+  const { attempts, factory } = simulatedPickerBinds((port, tried) => port === base ? 'EACCES' : tried.length === 2 ? 'EADDRINUSE' : undefined)
+  expect(await syncPicker({ configDir, rows }, factory)).toMatchObject({ ok: true, count: rows.length })
+  expect(attempts[0]).toBe(base)
+  expect(attempts[1]).not.toBe(base)
+  expect(attempts[2]).toBe(attempts[1])
+}))
+
 test('a lock whose holder was killed never blocks a later sync', async () => temporary(async configDir => {
-  const port = await pickerLockPort(configDir)
+  const { port, holder: probe } = await listenFirstAvailablePickerPort(configDir)
+  await new Promise<void>(resolve => probe.close(resolve))
   const holder = Bun.spawn([process.execPath, '-e', `require('node:net').createServer().listen({ host: '127.0.0.1', port: ${port}, exclusive: true }, () => console.log('held'))`], { stdout: 'pipe' })
   const reader = holder.stdout.getReader()
   expect(new TextDecoder().decode((await reader.read()).value)).toContain('held')
@@ -251,9 +347,7 @@ test('a lock whose holder was killed never blocks a later sync', async () => tem
 }))
 
 test('a sync waits while another writer holds the lock and runs once it lets go', async () => temporary(async configDir => {
-  const holder = createServer()
-  const port = await pickerLockPort(configDir)
-  await new Promise<void>(resolve => holder.listen({ host: '127.0.0.1', port, exclusive: true }, resolve))
+  const { port, holder } = await listenFirstAvailablePickerPort(configDir)
   const started = Date.now()
   const pending = syncPicker({ configDir, rows })
   await new Promise(resolve => setTimeout(resolve, 300))
@@ -264,9 +358,7 @@ test('a sync waits while another writer holds the lock and runs once it lets go'
 }))
 
 test('a lock another program keeps is reported by name through the hook, before the hook stops the helper', async () => temporary(async configDir => {
-  const holder = createServer()
-  const port = await pickerLockPort(configDir)
-  await new Promise<void>(resolve => holder.listen({ host: '127.0.0.1', port, exclusive: true }, resolve))
+  const { port, holder } = await listenFirstAvailablePickerPort(configDir)
   try {
     const node = Bun.which('node')
     expect(node).toBeTruthy()
