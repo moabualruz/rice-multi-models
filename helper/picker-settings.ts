@@ -68,7 +68,7 @@ export async function pickerLockPort(configDir: string): Promise<number> {
   return LOCK_PORT_START + createHash('sha256').update(await realpath(configDir)).digest().readUInt32BE(0) % LOCK_PORT_COUNT
 }
 
-/** Candidate order samples the range so contiguous excluded blocks do not exhaust the retry budget.
+/** Candidates are at least 481 ports apart around the range, spreading retries across excluded blocks.
  * If exclusion availability changes during a sync, writers can select different ports and overlap. */
 export async function pickerLockCandidates(configDir: string): Promise<number[]> {
   const baseOffset = (await pickerLockPort(configDir)) - LOCK_PORT_START
