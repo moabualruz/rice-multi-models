@@ -10,6 +10,8 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const root = process.env.RICE_TITLE_PROOF_SOURCE_ROOT || fileURLToPath(new URL('../', import.meta.url))
+const pluginManifest = JSON.parse(readFileSync(join(root, '.claude-plugin/plugin.json'), 'utf8'))
+const expectedUserAgent = `${pluginManifest.name}/${pluginManifest.version} (claude-code)`
 const retained = process.env.RICE_PROOF_STATE_DIR || join(tmpdir(), 'rice-multi-models-proofs')
 mkdirSync(retained, { recursive: true })
 const fixture = mkdtempSync(join(retained, 'public-titles-')), plugin = join(fixture, 'plugin')
@@ -42,7 +44,7 @@ const server = createServer(async (request, response) => {
   const title = typeof body?.instructions === 'string' && body.instructions.startsWith('Name this coding session')
   const selected = request.url === '/selected/v1/responses'
   requests.push({ phase, method: request.method, path: request.url, selected, title, model: body?.model,
-    ...(selected ? { credentialFree: !request.headers.authorization && !request.headers['x-api-key'], noTools: !body?.tools?.length, titlePromptOnly: title && JSON.stringify(body.input).includes(prompt), maxOutputTokens: body?.max_output_tokens } : {}) })
+    ...(selected ? { userAgent: request.headers['user-agent'], credentialFree: !request.headers.authorization && !request.headers['x-api-key'], noTools: !body?.tools?.length, titlePromptOnly: title && JSON.stringify(body.input).includes(prompt), maxOutputTokens: body?.max_output_tokens } : {}) })
   if (!selected) return json(response, { type: 'error', error: { type: 'rate_limit_error', message: 'Owned exhausted native subscription' } }, 429)
   if (title && phase === 'provider-failure') return json(response, { error: { type: 'rate_limit_error', message: 'Owned unavailable selected title provider' } }, 429)
   answer(response, title ? generatedTitle : 'RICE_TITLE_MAIN_OK')
@@ -77,7 +79,7 @@ try {
   for (const directory of ['.claude-plugin', 'hooks', 'types', 'dist']) cpSync(join(root, directory), join(plugin, directory), { recursive: true })
   mkdirSync(join(plugin, 'scripts'))
   cpSync(join(root, 'scripts', 'evaluator-wait.mjs'), join(plugin, 'scripts', 'evaluator-wait.mjs'))
-  for (const path of ['hooks/register.ts', 'hooks/titles.ts', 'hooks/backend.ts', 'hooks/hooks.json', 'dist/helper.mjs', 'dist/helper.meta.json']) sourceHashes[path] = hash(readFileSync(join(root, path)))
+  for (const path of ['.claude-plugin/plugin.json', 'hooks/register.ts', 'hooks/plugin-version.ts', 'hooks/titles.ts', 'hooks/backend.ts', 'hooks/hooks.json', 'dist/helper.mjs', 'dist/helper.meta.json']) sourceHashes[path] = hash(readFileSync(join(root, path)))
   // Fixture-only provider consent and empty discovery avoid external catalogue
   // calls. Production title generation and the main routed turn stay unchanged.
   const registerPath = join(plugin, 'hooks/register.ts')
@@ -138,6 +140,7 @@ try {
     const titleRequests = observed.filter(row => row.selected && row.title)
     if (test.name === 'provider-failure') assert.ok(titleRequests.length >= 1, 'selected title provider was attempted')
     else assert.equal(titleRequests.length, test.titleRequests, phase + ' selected title requests')
+    assert.ok(titleRequests.every(row => row.userAgent === expectedUserAgent), 'provider requests use the current plugin manifest version in User-Agent')
     assert.ok(titleRequests.every(row => row.credentialFree && row.noTools && row.titlePromptOnly && row.maxOutputTokens === 128), 'title uses the exact selected account, submitted prompt and tool-free bounded request')
     if (!test.hostNames) assert.equal(observed.filter(row => !row.selected && row.method === 'POST').length, 0, phase + ' no native inference fallback')
     console.log(JSON.stringify({ phase, passed: true, title: saved.title, selectedTitleRequests: titleRequests.length, nativePosts: 0 }))

@@ -68,7 +68,10 @@ model data last written for it instead of having them removed. The picker lock i
 (127.0.0.1, derived from the config directory) that the operating system frees when its holder exits or crashes, so a
 session that dies mid-sync no longer blocks every later sync; another program holding that exact port makes the sync
 report the lock busy.
-Release 0.17.7 adds `LIMITS.md`, documenting permission ownership, plugin and local helper boundaries, tool fallbacks, compaction recovery limits, provider metadata constraints and qualification gaps. It clarifies the WebFetch approval boundary and qualification scope.
+Release 0.17.7 adds `LIMITS.md`, documenting permission ownership, plugin and local
+helper boundaries, tool fallbacks, compaction recovery limits, provider metadata
+constraints and qualification gaps. It clarifies the WebFetch approval boundary and
+qualification scope. Provider requests identify the current plugin version.
 Earlier owner/model, capacity, streaming, failure and fork repairs remain.
 The mod registers no MCP tools and needs no launcher, proxy or gateway.
 
