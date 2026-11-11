@@ -615,8 +615,10 @@ WSL is outside this mod's scope.
 
 - `npm install --ignore-scripts` installs the pinned development tools; never run
   it inside an installed plugin cache.
-- `npm run build` regenerates `dist/helper.mjs`; commit it with its source so a
-  marketplace install includes it. `npm run build:check` verifies it is current.
+- CI pins Node 22.23.3, Bun 1.3.14 and esbuild 0.25.12. `npm run build`
+  regenerates `dist/helper.mjs` with Node; `bun run ci` verifies the committed
+  output with `build:check`.
+- Commit `dist/helper.mjs` with its source so a marketplace install includes it.
 - `npm run typecheck` checks the helper; `npm run typecheck:hooks` loads the
   installed Claude Code build's own plugin declarations (no inference) and checks
   every hook against them.
