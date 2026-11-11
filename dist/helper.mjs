@@ -8772,17 +8772,22 @@ async function atomicWrite(file, data) {
   }
 }
 var LOCK_WAIT_MS = 7e3;
+var LOCK_PORT_START = 49152;
+var LOCK_PORT_COUNT = 16384;
+var LOCK_PORT_ATTEMPTS = 32;
+var LOCK_PORT_STRIDE = 513;
 async function pickerLockPort(configDir) {
-  return 49152 + createHash5("sha256").update(await realpath4(configDir)).digest().readUInt32BE(0) % 16384;
+  return LOCK_PORT_START + createHash5("sha256").update(await realpath4(configDir)).digest().readUInt32BE(0) % LOCK_PORT_COUNT;
 }
 async function pickerLockCandidates(configDir) {
-  const basePort = await pickerLockPort(configDir);
-  return Array.from({ length: 32 }, (_, offset) => 49152 + (basePort - 49152 + offset) % 16384);
+  const baseOffset = await pickerLockPort(configDir) - LOCK_PORT_START;
+  return Array.from({ length: LOCK_PORT_ATTEMPTS }, (_, offset) => LOCK_PORT_START + (baseOffset + offset * LOCK_PORT_STRIDE) % LOCK_PORT_COUNT);
 }
 var createPickerLockServer = () => createServer2((socket) => socket.destroy());
 async function acquire(configDir, serverFactory) {
   const ports = await pickerLockCandidates(configDir);
   const deadline = Date.now() + LOCK_WAIT_MS;
+  let lastRefusal = "unknown error";
   for (const port of ports) {
     for (; ; ) {
       const server = serverFactory();
@@ -8794,14 +8799,17 @@ async function acquire(configDir, serverFactory) {
         return server;
       } catch (error) {
         const code2 = error.code;
-        if (code2 === "EACCES" || process.platform === "win32" && code2 === "EPERM") break;
+        if (code2 === "EACCES" || process.platform === "win32" && code2 === "EPERM") {
+          lastRefusal = code2;
+          break;
+        }
         if (code2 !== "EADDRINUSE") throw new Error(`The picker lock (127.0.0.1:${port}) could not be taken: ${code2 ?? "unknown error"}; nothing was overwritten`);
         if (Date.now() >= deadline) throw new Error(`Picker sync lock is busy: another session is writing the picker, or another program holds 127.0.0.1:${port}; retry /rice-models setup repair`);
         await pause(25);
       }
     }
   }
-  throw new Error(`The picker lock could not be taken: the operating system refused all ${ports.length} derived ports; nothing was overwritten`);
+  throw new Error(`The picker lock could not be taken: the operating system refused all ${ports.length} derived ports in ${LOCK_PORT_START}-${LOCK_PORT_START + LOCK_PORT_COUNT - 1} (last error: ${lastRefusal}); nothing was overwritten`);
 }
 async function syncPicker(input, serverFactory = createPickerLockServer) {
   if (!input || typeof input.configDir !== "string" || !path4.isAbsolute(input.configDir) || !Array.isArray(input.rows) || input.rows.some((row) => !object2(row) || typeof row.model !== "string" || typeof row.label !== "string")) {

@@ -281,6 +281,57 @@ test('a picker port refused with EACCES advances to the next derived port', asyn
   expect(JSON.parse(await readFile(path.join(configDir, 'settings.json'), 'utf8')).modelPicker.options).toEqual(rows)
 }))
 
+function simulatedPickerBinds(refusal: (port: number, attempts: number[]) => string | undefined) {
+  const attempts: number[] = []
+  const factory = () => {
+    const server = createServer(socket => socket.destroy())
+    const originalListen = server.listen.bind(server)
+    server.listen = function (...args: any[]) {
+      const port = args[0].port as number
+      attempts.push(port)
+      const code = refusal(port, attempts)
+      if (code) {
+        queueMicrotask(() => server.emit('error', Object.assign(new Error('simulated bind refusal'), { code })))
+        return server
+      }
+      return originalListen(...args as any)
+    } as typeof server.listen
+    return server
+  }
+  return { attempts, factory }
+}
+
+test('picker sync escapes a 100-port excluded range', async () => temporary(async configDir => {
+  const base = await pickerLockPort(configDir)
+  const excluded = (port: number) => (port - base + 16384) % 16384 < 100
+  const { attempts, factory } = simulatedPickerBinds(port => excluded(port) ? 'EACCES' : undefined)
+  expect(await syncPicker({ configDir, rows }, factory)).toMatchObject({ ok: true, count: rows.length })
+  expect(attempts[0]).toBe(base)
+  expect((attempts[1] - base + 16384) % 16384).toBe(513)
+  expect(excluded(attempts[1])).toBe(false)
+  expect(JSON.parse(await readFile(path.join(configDir, 'settings.json'), 'utf8')).modelPicker.options).toEqual(rows)
+}))
+
+test('picker sync reports exhaustion without writing settings', async () => temporary(async configDir => {
+  const { attempts, factory } = simulatedPickerBinds(() => 'EACCES')
+  const result = await syncPicker({ configDir, rows }, factory)
+  expect(result).toMatchObject({ ok: false, changed: false, count: 0 })
+  expect(result.error).toContain('operating system refused all 32 derived ports in 49152-65535')
+  expect(result.error).toContain('last error: EACCES')
+  expect(attempts).toHaveLength(32)
+  expect(new Set(attempts).size).toBe(32)
+  expect(await readdir(configDir)).not.toContain('settings.json')
+}))
+
+test('contention after a reserved port retries the same fallback port', async () => temporary(async configDir => {
+  const base = await pickerLockPort(configDir)
+  const { attempts, factory } = simulatedPickerBinds((port, tried) => port === base ? 'EACCES' : tried.length === 2 ? 'EADDRINUSE' : undefined)
+  expect(await syncPicker({ configDir, rows }, factory)).toMatchObject({ ok: true, count: rows.length })
+  expect(attempts[0]).toBe(base)
+  expect(attempts[1]).not.toBe(base)
+  expect(attempts[2]).toBe(attempts[1])
+}))
+
 test('a lock whose holder was killed never blocks a later sync', async () => temporary(async configDir => {
   const { port, holder: probe } = await listenFirstAvailablePickerPort(configDir)
   await new Promise<void>(resolve => probe.close(resolve))
