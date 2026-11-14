@@ -94,6 +94,8 @@ companion [rice-session-accounts](https://github.com/moabualruz/rice-session-acc
 
 ## Install and start
 
+The `rice-mods` marketplace is private, so authenticated `gh` or Git access is required.
+
 You need Claude Code 2.1.301 or newer and Node.js 22 or newer on the PATH
 Claude Code starts with. CI covers 2.1.301, 2.1.302 and 2.1.306 on Linux, plus
 2.1.302 on native Windows. Install from a terminal:
