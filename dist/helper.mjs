@@ -2270,7 +2270,7 @@ var require_websocket = __commonJS({
     var http = __require("http");
     var net = __require("net");
     var tls = __require("tls");
-    var { randomBytes: randomBytes2, createHash: createHash6 } = __require("crypto");
+    var { randomBytes: randomBytes2, createHash: createHash7 } = __require("crypto");
     var { Duplex, Readable: Readable3 } = __require("stream");
     var { URL: URL2 } = __require("url");
     var PerMessageDeflate2 = require_permessage_deflate();
@@ -2951,7 +2951,7 @@ var require_websocket = __commonJS({
           abortHandshake(websocket, socket, "Invalid Upgrade header");
           return;
         }
-        const digest = createHash6("sha1").update(key + GUID).digest("base64");
+        const digest = createHash7("sha1").update(key + GUID).digest("base64");
         if (res.headers["sec-websocket-accept"] !== digest) {
           abortHandshake(websocket, socket, "Invalid Sec-WebSocket-Accept header");
           return;
@@ -3320,7 +3320,7 @@ var require_websocket_server = __commonJS({
     var EventEmitter = __require("events");
     var http = __require("http");
     var { Duplex } = __require("stream");
-    var { createHash: createHash6 } = __require("crypto");
+    var { createHash: createHash7 } = __require("crypto");
     var extension2 = require_extension();
     var PerMessageDeflate2 = require_permessage_deflate();
     var subprotocol2 = require_subprotocol();
@@ -3627,7 +3627,7 @@ var require_websocket_server = __commonJS({
           );
         }
         if (this._state > RUNNING) return abortHandshake(socket, 503);
-        const digest = createHash6("sha1").update(key + GUID).digest("base64");
+        const digest = createHash7("sha1").update(key + GUID).digest("base64");
         const headers2 = [
           "HTTP/1.1 101 Switching Protocols",
           "Upgrade: websocket",
@@ -8417,11 +8417,28 @@ async function* runStep(wire, signal, options = {}) {
 }
 
 // helper/serve.ts
-import { randomBytes, timingSafeEqual } from "node:crypto";
+import { createHash as createHash5, randomBytes, timingSafeEqual } from "node:crypto";
 import { chmodSync, mkdtempSync, rmSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join as join2 } from "node:path";
+
+// helper/core/problem.ts
+var BASE = "https://github.com/moabualruz/rice-contracts/blob/main/docs/api/problems/";
+var PROBLEMS = {
+  "invalid-argument": { status: 400, title: "Invalid argument" },
+  unauthenticated: { status: 401, title: "Authentication required" },
+  "not-found": { status: 404, title: "Not found" },
+  "method-not-allowed": { status: 405, title: "Method not allowed" },
+  "payload-too-large": { status: 413, title: "Payload too large" },
+  "unsupported-media-type": { status: 415, title: "Unsupported media type" },
+  unavailable: { status: 503, title: "Service unavailable" }
+};
+function sendProblem(response, code2, detail, instance, headers2 = {}) {
+  const { status, title } = PROBLEMS[code2];
+  response.writeHead(status, { "content-type": "application/problem+json", "cache-control": "no-store", ...headers2 });
+  response.end(JSON.stringify({ type: `${BASE}${code2}.md`, title, status, detail, instance }));
+}
 
 // helper/core/local-socket.ts
 import { basename, dirname } from "node:path";
@@ -8438,6 +8455,9 @@ function withLocalSocketPath(socketPath, operation) {
 
 // helper/serve.ts
 var MAX_IN_FLIGHT = 64;
+var MAX_BODY = 32 * 1024 * 1024;
+var STEPS_PATH = "/api/v1/steps";
+var STATUS_PATH = "/api/v1/status";
 function sameToken(given, token) {
   if (typeof given !== "string") return false;
   const bytes = Buffer.from(given);
@@ -8482,36 +8502,67 @@ function serve(lifetime) {
   let inFlight = 0;
   const server = createServer(async (request2, response) => {
     try {
-      const path7 = request2.url?.split("?")[0];
-      if (request2.method !== "POST" || path7 !== "/step" && path7 !== "/status") {
-        response.writeHead(404).end("not found");
+      const path7 = request2.url?.split("?")[0] ?? "";
+      const allowed = path7 === STATUS_PATH ? "GET, HEAD" : path7 === STEPS_PATH ? "POST" : void 0;
+      if (!allowed) {
+        sendProblem(response, "not-found", "No such route.", path7);
+        return;
+      }
+      const isStatus = path7 === STATUS_PATH;
+      if (isStatus ? request2.method !== "GET" && request2.method !== "HEAD" : request2.method !== "POST") {
+        sendProblem(response, "method-not-allowed", `Use ${allowed}.`, path7, { allow: allowed });
+        return;
+      }
+      const challenge = { "www-authenticate": 'Bearer realm="rice-multi-models"' };
+      if (isStatus) {
+        const bearer2 = /^Bearer (.+)$/.exec(request2.headers.authorization ?? "")?.[1];
+        if (!sameToken(bearer2, token)) {
+          sendProblem(response, "unauthenticated", "A valid bearer token is required.", path7, challenge);
+          return;
+        }
+        const body2 = JSON.stringify({ pid: process.pid, inFlight, sockets: pool.size });
+        const etag = `"${createHash5("sha256").update(body2).digest("hex").slice(0, 32)}"`;
+        const headers2 = { "cache-control": "private, no-cache, must-revalidate", etag, vary: "authorization" };
+        if (request2.headers["if-none-match"]?.split(",").some((tag) => tag.trim() === etag || tag.trim() === `W/${etag}`)) {
+          response.writeHead(304, headers2).end();
+          return;
+        }
+        response.writeHead(200, { ...headers2, "content-type": "application/json" }).end(request2.method === "HEAD" ? void 0 : body2);
+        return;
+      }
+      if (!/^application\/json(\s*;|$)/i.test(request2.headers["content-type"] ?? "")) {
+        sendProblem(response, "unsupported-media-type", "Send application/json.", path7);
         return;
       }
       let wire;
       try {
         const chunks = [];
-        for await (const chunk of request2) chunks.push(Buffer.from(chunk));
+        let size = 0;
+        for await (const chunk of request2) {
+          size += chunk.length;
+          if (size > MAX_BODY) {
+            sendProblem(response, "payload-too-large", `The body exceeds ${MAX_BODY} bytes.`, path7);
+            return;
+          }
+          chunks.push(Buffer.from(chunk));
+        }
         wire = JSON.parse(Buffer.concat(chunks).toString("utf8"));
-        if (!wire || typeof wire !== "object") throw new Error("not an object");
+        if (!wire || typeof wire !== "object" || Array.isArray(wire)) throw new Error("not an object");
       } catch {
-        response.writeHead(400).end("bad request");
+        sendProblem(response, "invalid-argument", "The body must be one JSON object.", path7);
         return;
       }
-      if (!sameToken(wire.token, token)) {
-        response.writeHead(401).end("unauthorized");
+      const bearer = /^Bearer (.+)$/.exec(request2.headers.authorization ?? "")?.[1];
+      if (!sameToken(bearer ?? wire.token, token)) {
+        sendProblem(response, "unauthenticated", "A valid token is required.", path7, challenge);
         return;
       }
-      if (path7 === "/status") {
-        response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ pid: process.pid, inFlight, sockets: pool.size }));
-        return;
-      }
-      response.writeHead(200, { "content-type": "application/x-ndjson" });
-      response.flushHeaders();
       if (inFlight >= MAX_IN_FLIGHT) {
-        for (const event of failedStep("rice-multi-models: too many steps at once; retry")) await writeEvent(response, event);
-        response.end();
+        sendProblem(response, "unavailable", "Too many steps at once; retry.", path7, { "retry-after": "1" });
         return;
       }
+      response.writeHead(200, { "content-type": "application/x-ndjson", "cache-control": "no-store" });
+      response.flushHeaders();
       const controller = new AbortController();
       const abort = () => {
         if (!response.writableEnded) controller.abort();
@@ -8590,7 +8641,7 @@ async function client(socketPath, body2, lifetime) {
   let connected = false;
   let outgoing;
   try {
-    outgoing = withLocalSocketPath(socketPath, (path7) => request({ socketPath: path7, path: "/step", method: "POST", headers: { "content-type": "application/json", "content-length": Buffer.byteLength(body2) } }));
+    outgoing = withLocalSocketPath(socketPath, (path7) => request({ socketPath: path7, path: "/api/v1/steps", method: "POST", headers: { "content-type": "application/json", "content-length": Buffer.byteLength(body2) } }));
   } catch {
     return CLIENT_UNAVAILABLE;
   }
@@ -8725,7 +8776,7 @@ async function setupCodex(env = process.env) {
 import { mkdir as mkdir3, readFile as readFile3, realpath as realpath4, rename, rm, writeFile } from "node:fs/promises";
 import { createServer as createServer2 } from "node:net";
 import path4 from "node:path";
-import { createHash as createHash5, randomUUID } from "node:crypto";
+import { createHash as createHash6, randomUUID } from "node:crypto";
 var NATIVE_SETTING_KEYS = ["autoCompactWindow", "maxEffortLevel"];
 var NATIVE_ENV_KEYS = ["CLAUDE_CODE_MAX_CONTEXT_TOKENS", "CLAUDE_CODE_MODEL_CAPABILITIES"];
 var object2 = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -8777,7 +8828,7 @@ var LOCK_PORT_COUNT = 16384;
 var LOCK_PORT_ATTEMPTS = 32;
 var LOCK_PORT_STRIDE = 513;
 async function pickerLockPort(configDir) {
-  return LOCK_PORT_START + createHash5("sha256").update(await realpath4(configDir)).digest().readUInt32BE(0) % LOCK_PORT_COUNT;
+  return LOCK_PORT_START + createHash6("sha256").update(await realpath4(configDir)).digest().readUInt32BE(0) % LOCK_PORT_COUNT;
 }
 async function pickerLockCandidates(configDir) {
   const baseOffset = await pickerLockPort(configDir) - LOCK_PORT_START;

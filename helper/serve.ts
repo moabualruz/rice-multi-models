@@ -1,6 +1,6 @@
 // One authenticated local HTTP server per Claude Code session. Requests use a private Unix socket
 // on macOS/Linux or a random Windows named pipe; the random token travels only in request bodies.
-import { randomBytes, timingSafeEqual } from 'node:crypto'
+import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
 import { chmodSync, mkdtempSync, rmSync } from 'node:fs'
 import { createServer } from 'node:http'
 import type { ServerResponse } from 'node:http'
@@ -9,11 +9,15 @@ import { join } from 'node:path'
 
 import type { StepEvent, StepWire } from '../hooks/protocol.ts'
 import { failedStep } from '../hooks/protocol.ts'
+import { sendProblem } from './core/problem.ts'
 import { runStep } from './run.ts'
 import { SocketPool } from './socket.ts'
 import { withLocalSocketPath } from './core/local-socket.ts'
 
 const MAX_IN_FLIGHT = 64
+const MAX_BODY = 32 * 1024 * 1024
+export const STEPS_PATH = '/api/v1/steps'
+export const STATUS_PATH = '/api/v1/status'
 
 function sameToken(given: unknown, token: string): boolean {
   if (typeof given !== 'string') return false
@@ -47,33 +51,55 @@ export function serve(lifetime?: AbortSignal): void {
   let inFlight = 0
   const server = createServer(async (request, response) => {
     try {
-      const path = request.url?.split('?')[0]
-      if (request.method !== 'POST' || (path !== '/step' && path !== '/status')) {
-        response.writeHead(404).end('not found')
+      const path = request.url?.split('?')[0] ?? ''
+      const allowed = path === STATUS_PATH ? 'GET, HEAD' : path === STEPS_PATH ? 'POST' : undefined
+      if (!allowed) { sendProblem(response, 'not-found', 'No such route.', path); return }
+      const isStatus = path === STATUS_PATH
+      if (isStatus ? request.method !== 'GET' && request.method !== 'HEAD' : request.method !== 'POST') {
+        sendProblem(response, 'method-not-allowed', `Use ${allowed}.`, path, { allow: allowed })
+        return
+      }
+      const challenge = { 'www-authenticate': 'Bearer realm="rice-multi-models"' }
+      if (isStatus) {
+        const bearer = /^Bearer (.+)$/.exec(request.headers.authorization ?? '')?.[1]
+        if (!sameToken(bearer, token)) { sendProblem(response, 'unauthenticated', 'A valid bearer token is required.', path, challenge); return }
+        const body = JSON.stringify({ pid: process.pid, inFlight, sockets: pool.size })
+        const etag = `"${createHash('sha256').update(body).digest('hex').slice(0, 32)}"`
+        const headers = { 'cache-control': 'private, no-cache, must-revalidate', etag, vary: 'authorization' }
+        if (request.headers['if-none-match']?.split(',').some(tag => tag.trim() === etag || tag.trim() === `W/${etag}`)) {
+          response.writeHead(304, headers).end()
+          return
+        }
+        response.writeHead(200, { ...headers, 'content-type': 'application/json' }).end(request.method === 'HEAD' ? undefined : body)
+        return
+      }
+      if (!/^application\/json(\s*;|$)/i.test(request.headers['content-type'] ?? '')) {
+        sendProblem(response, 'unsupported-media-type', 'Send application/json.', path)
         return
       }
       let wire: StepWire
       try {
         const chunks: Buffer[] = []
-        for await (const chunk of request) chunks.push(Buffer.from(chunk))
+        let size = 0
+        for await (const chunk of request) {
+          size += chunk.length
+          if (size > MAX_BODY) { sendProblem(response, 'payload-too-large', `The body exceeds ${MAX_BODY} bytes.`, path); return }
+          chunks.push(Buffer.from(chunk))
+        }
         wire = JSON.parse(Buffer.concat(chunks).toString('utf8')) as StepWire
-        if (!wire || typeof wire !== 'object') throw new Error('not an object')
+        if (!wire || typeof wire !== 'object' || Array.isArray(wire)) throw new Error('not an object')
       } catch {
-        response.writeHead(400).end('bad request')
+        sendProblem(response, 'invalid-argument', 'The body must be one JSON object.', path)
         return
       }
-      if (!sameToken(wire.token, token)) { response.writeHead(401).end('unauthorized'); return }
-      if (path === '/status') {
-        response.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ pid: process.pid, inFlight, sockets: pool.size }))
-        return
-      }
-      response.writeHead(200, { 'content-type': 'application/x-ndjson' })
-      response.flushHeaders()
+      const bearer = /^Bearer (.+)$/.exec(request.headers.authorization ?? '')?.[1]
+      if (!sameToken(bearer ?? wire.token, token)) { sendProblem(response, 'unauthenticated', 'A valid token is required.', path, challenge); return }
       if (inFlight >= MAX_IN_FLIGHT) {
-        for (const event of failedStep('rice-multi-models: too many steps at once; retry')) await writeEvent(response, event)
-        response.end()
+        sendProblem(response, 'unavailable', 'Too many steps at once; retry.', path, { 'retry-after': '1' })
         return
       }
+      response.writeHead(200, { 'content-type': 'application/x-ndjson', 'cache-control': 'no-store' })
+      response.flushHeaders()
       const controller = new AbortController()
       const abort = () => { if (!response.writableEnded) controller.abort() }
       response.on('close', abort)

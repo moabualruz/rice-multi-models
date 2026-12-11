@@ -1,0 +1,54 @@
+{
+  "openapi": "3.1.2",
+  "info": { "title": "Rice Multi Models local daemon", "version": "1.0.0", "description": "Per-session helper. Served on a private Unix socket (macOS, Linux) or a random Windows named pipe, never a TCP port. The bearer token is announced once on the helper stdout line `ready {socketPath, token}`." },
+  "servers": [{ "url": "http+unix://{socketPath}", "variables": { "socketPath": { "default": "h.sock" } }, "x-transport": { "unix": "private 0600 socket in a 0700 temp directory", "windows": "named pipe \\\\.\\pipe\\rice-mm-<pid>-<random>" } }],
+  "security": [{ "bearer": [] }],
+  "paths": {
+    "/api/v1/status": {
+      "get": {
+        "operationId": "getDaemonStatus",
+        "summary": "Read the authorized status singleton",
+        "x-cache-class": "mutable-authorized",
+        "responses": {
+          "200": { "description": "Sanitized, nonsecret counters. Cache-Control private, no-cache, must-revalidate; strong ETag over the body.", "headers": { "ETag": { "schema": { "type": "string" } }, "Cache-Control": { "schema": { "const": "private, no-cache, must-revalidate" } } }, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Status" } } } },
+          "304": { "description": "If-None-Match matched; authentication is checked first." },
+          "401": { "$ref": "#/components/responses/Unauthenticated" },
+          "405": { "$ref": "#/components/responses/MethodNotAllowed" }
+        }
+      }
+    },
+    "/api/v1/steps": {
+      "post": {
+        "operationId": "createStep",
+        "summary": "Run one model step and stream its events",
+        "description": "Command and stream. Failures found before the stream starts are problem+json with the status codes below. After the 200 headers are committed, a failure is the typed terminal events `error` then `stats` (finish: error); the HTTP status is never rewritten.",
+        "x-cache-class": "no-store",
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/StepWire" } } } },
+        "responses": {
+          "200": { "description": "NDJSON event stream, Cache-Control no-store.", "headers": { "Cache-Control": { "schema": { "const": "no-store" } } }, "content": { "application/x-ndjson": { "schema": { "$ref": "#/components/schemas/StepEvent" } } } },
+          "400": { "$ref": "#/components/responses/InvalidArgument" },
+          "401": { "$ref": "#/components/responses/Unauthenticated" },
+          "405": { "$ref": "#/components/responses/MethodNotAllowed" },
+          "413": { "$ref": "#/components/responses/Problem" },
+          "415": { "$ref": "#/components/responses/Problem" },
+          "503": { "description": "Too many steps at once.", "headers": { "Retry-After": { "schema": { "type": "string" } } }, "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } } } }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": { "bearer": { "type": "http", "scheme": "bearer", "description": "Steps also accept the same token as the body field `token`." } },
+    "responses": {
+      "Problem": { "description": "Problem details.", "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } } } },
+      "InvalidArgument": { "description": "Malformed body.", "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } } } },
+      "Unauthenticated": { "description": "Missing or wrong token.", "headers": { "WWW-Authenticate": { "schema": { "type": "string" } } }, "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } } } },
+      "MethodNotAllowed": { "description": "Wrong method.", "headers": { "Allow": { "schema": { "type": "string" } } }, "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } } } }
+    },
+    "schemas": {
+      "Problem": { "type": "object", "required": ["type", "title", "status", "detail", "instance"], "properties": { "type": { "type": "string" }, "title": { "type": "string" }, "status": { "type": "integer" }, "detail": { "type": "string" }, "instance": { "type": "string" } } },
+      "Status": { "type": "object", "required": ["pid", "inFlight", "sockets"], "properties": { "pid": { "type": "integer" }, "inFlight": { "type": "integer", "minimum": 0 }, "sockets": { "type": "integer", "minimum": 0 } } },
+      "StepWire": { "type": "object", "required": ["req"], "properties": { "token": { "type": "string" }, "req": { "type": "object" }, "configText": { "type": "string" }, "approved": { "type": "array", "items": {} } }, "description": "Defined by hooks/protocol.ts StepWire." },
+      "StepEvent": { "type": "object", "required": ["type"], "properties": { "type": { "type": "string" } }, "description": "One JSON object per line; blank lines are keep-alives. Terminal failure: {type:error} then {type:stats,finish:error}. Defined by hooks/protocol.ts StepEvent." }
+    }
+  }
+}

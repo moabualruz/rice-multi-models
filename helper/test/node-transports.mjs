@@ -377,14 +377,14 @@ test('release bundle alone runs doctor without node_modules or source assets', a
   assert.deepEqual(info.auth, { codex: false, opencode: false })
 })
 
-async function localPost(socketPath, body, path = '/step') {
+async function localPost(socketPath, body, path = '/api/v1/steps', { method = 'POST', headers = { 'content-type': 'application/json' } } = {}) {
   return new Promise((resolve, reject) => {
-    const outgoing = runtime.withLocalSocketPath(socketPath, socket => request({ socketPath: socket, path, method: 'POST', headers: { 'content-type': 'application/json' } }, async incoming => {
+    const outgoing = runtime.withLocalSocketPath(socketPath, socket => request({ socketPath: socket, path, method, headers }, async incoming => {
       const chunks = []
-      try { for await (const chunk of incoming) chunks.push(chunk); resolve({ status: incoming.statusCode, text: Buffer.concat(chunks).toString() }) } catch (error) { reject(error) }
+      try { for await (const chunk of incoming) chunks.push(chunk); resolve({ status: incoming.statusCode, headers: incoming.headers, text: Buffer.concat(chunks).toString() }) } catch (error) { reject(error) }
     }))
     outgoing.on('error', reject)
-    outgoing.end(JSON.stringify(body))
+    outgoing.end(body === undefined ? undefined : typeof body === 'string' ? body : JSON.stringify(body))
   })
 }
 
@@ -434,11 +434,43 @@ test('release session IPC requires its body token and client fallback never repl
     assert.equal(process.cwd(), originalCwd)
     if (process.platform !== 'win32') assert.ok(socketPath.startsWith(longTemp))
     const wire = { req: { ...req, target: 'missing/test' }, configText: '', approved: [], token }
-    assert.equal((await localPost(socketPath, { ...wire, token: 'wrong' })).status, 401)
-    assert.equal((await localPost(socketPath, { ...wire, token: 'é'.repeat(token.length) })).status, 401)
-    const status = await localPost(socketPath, { token }, '/status')
+    const problem0 = result => { assert.equal(result.status, 401); assert.match(result.headers['content-type'], /problem\+json/) }
+    problem0(await localPost(socketPath, { ...wire, token: 'wrong' }))
+    problem0(await localPost(socketPath, { ...wire, token: 'é'.repeat(token.length) }))
+    const bearer = { authorization: `Bearer ${token}` }
+    const get = (path, headers = bearer, method = 'GET') => localPost(socketPath, undefined, path, { method, headers })
+    const problem = (result, status, code) => {
+      assert.equal(result.status, status)
+      assert.match(result.headers['content-type'], /^application\/problem\+json/)
+      assert.equal(result.headers['cache-control'], 'no-store')
+      const body = JSON.parse(result.text)
+      assert.equal(body.status, status)
+      assert.ok(body.type.endsWith(`/${code}.md`))
+    }
+    const status = await get('/api/v1/status')
     assert.equal(status.status, 200)
     assert.equal(JSON.parse(status.text).inFlight, 0)
+    assert.equal(status.headers['cache-control'], 'private, no-cache, must-revalidate')
+    assert.match(status.headers.etag, /^"[0-9a-f]{32}"$/)
+    assert.equal((await get('/api/v1/status', { ...bearer, 'if-none-match': status.headers.etag })).status, 304)
+    assert.equal((await get('/api/v1/status', { ...bearer, 'if-none-match': '"stale"' })).status, 200)
+    const challenge = await get('/api/v1/status', { 'if-none-match': status.headers.etag })
+    problem(challenge, 401, 'unauthenticated')
+    assert.match(challenge.headers['www-authenticate'], /^Bearer/)
+    problem(await get('/api/v1/status', { authorization: 'Bearer wrong', 'if-none-match': status.headers.etag }), 401, 'unauthenticated')
+    const wrongMethod = await get('/api/v1/status', bearer, 'POST')
+    problem(wrongMethod, 405, 'method-not-allowed')
+    assert.equal(wrongMethod.headers.allow, 'GET, HEAD')
+    assert.equal((await get('/api/v1/steps', bearer, 'GET')).headers.allow, 'POST')
+    problem(await get('/status'), 404, 'not-found')
+    problem(await localPost(socketPath, { token }, '/step'), 404, 'not-found')
+    problem(await localPost(socketPath, '{not json'), 400, 'invalid-argument')
+    problem(await localPost(socketPath, '[]'), 400, 'invalid-argument')
+    problem(await localPost(socketPath, '{}', '/api/v1/steps', { headers: { 'content-type': 'text/plain' } }), 415, 'unsupported-media-type')
+    const denied401 = await localPost(socketPath, { ...wire, token: undefined })
+    problem(denied401, 401, 'unauthenticated')
+    assert.match(denied401.headers['www-authenticate'], /^Bearer/)
+    assert.equal((await localPost(socketPath, { ...wire, token: undefined }, '/api/v1/steps', { headers: { 'content-type': 'application/json', ...bearer } })).headers['cache-control'], 'no-store')
     const client = spawnSync(process.execPath, [release, 'client', socketPath], { input: JSON.stringify(wire), encoding: 'utf8', timeout: 5000 })
     assert.equal(client.status, 0, client.stderr)
     assert.equal(JSON.parse(client.stdout.trim().split('\n')[0]).type, 'error')

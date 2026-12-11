@@ -1,0 +1,8 @@
+{
+  "profileVersion": "1.0.0",
+  "profileDigest": "71ea4ac2dc83d944755490a80748b8b76939ce1e539191afd1e221ee45d01391",
+  "routes": [
+    { "mount": "helper/serve.ts", "transport": "http", "method": "GET", "path": "/api/v1/status", "enabledWhen": "helper serve running (local socket or named pipe)", "operationClass": "resource-read", "cacheClass": "mutable-authorized", "operationId": "getDaemonStatus" },
+    { "mount": "helper/serve.ts", "transport": "ndjson", "method": "POST", "path": "/api/v1/steps", "enabledWhen": "helper serve running (local socket or named pipe)", "operationClass": "stream", "cacheClass": "no-store", "operationId": "createStep" }
+  ]
+}
