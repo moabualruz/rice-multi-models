@@ -11,7 +11,7 @@ export async function client(socketPath: string, body: string, lifetime?: AbortS
   let connected = false
   let outgoing: ReturnType<typeof request>
   try {
-    outgoing = withLocalSocketPath(socketPath, path => request({ socketPath: path, path: '/step', method: 'POST', headers: { 'content-type': 'application/json', 'content-length': Buffer.byteLength(body) } }))
+    outgoing = withLocalSocketPath(socketPath, path => request({ socketPath: path, path: '/api/v1/steps', method: 'POST', headers: { 'content-type': 'application/json', 'content-length': Buffer.byteLength(body) } }))
   } catch {
     return CLIENT_UNAVAILABLE
   }
