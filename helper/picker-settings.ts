@@ -68,9 +68,13 @@ export async function pickerLockPort(configDir: string): Promise<number> {
  * frees it the moment the holder exits, crashes or is killed, so a lock is never left behind and never reclaimed.
  */
 async function acquire(configDir: string): Promise<Server> {
-  const port = await pickerLockPort(configDir)
+  const firstPort = await pickerLockPort(configDir)
   const deadline = Date.now() + LOCK_WAIT_MS
+  let candidate = 0
   for (;;) {
+    // Every writer must traverse the same ports; contention must never select another lock.
+    // Spread candidates across the dynamic range to escape contiguous excluded ranges.
+    const port = 49152 + (firstPort - 49152 + candidate * 128) % 16384
     const server = createServer(socket => socket.destroy())
     try {
       await new Promise<void>((resolve, reject) => {
@@ -79,7 +83,12 @@ async function acquire(configDir: string): Promise<Server> {
       })
       return server
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'EADDRINUSE') throw new Error(`The picker lock (127.0.0.1:${port}) could not be taken: ${(error as NodeJS.ErrnoException).code ?? 'unknown error'}; nothing was overwritten`)
+      const code = (error as NodeJS.ErrnoException).code
+      if (code === 'EACCES' || code === 'EPERM') {
+        if (++candidate < 64) continue
+        throw new Error(`The picker lock could not be taken: all 64 candidate ports were refused (${code}); nothing was overwritten`)
+      }
+      if (code !== 'EADDRINUSE') throw new Error(`The picker lock (127.0.0.1:${port}) could not be taken: ${code ?? 'unknown error'}; nothing was overwritten`)
       if (Date.now() >= deadline) throw new Error(`Picker sync lock is busy: another session is writing the picker, or another program holds 127.0.0.1:${port}; retry /rice-models setup repair`)
       await pause(25)
     }
