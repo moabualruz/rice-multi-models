@@ -314,10 +314,11 @@ test('opted-in Codex tiers refresh only to available models and never send a sel
     expect(calls().slice(before)).toEqual([['rice-model-tier', 'resolve', '--provider', 'codex', '--tier', 'economy', '--json']])
     tierReply = { provider: 'codex', tier: 'economy', model: 'second' }
     advance([parent, 'codex/second'])
-    expect(await child()).toBe('codex/second')
+    const current = await spawn(parent, 'Explore', 'haiku')
+    expect(current.received.model).toBe('codex/second')
     tierReply = { provider: 'codex', tier: 'economy', model: 'first' }
     advance([parent, 'codex/first'])
-    for await (const _chunk of hook('turn.step')(host, { model: 'haiku', turnId: 'expired-tier', index: 0 }, async function* () { throw new Error('unexpected native step') })) { /* drain */ }
+    for await (const _chunk of hook('turn.step')(host, { agentId: current.id, model: 'haiku', turnId: 'expired-tier', index: 0 }, async function* () { throw new Error('unexpected native step') })) { /* drain */ }
     expect(wires.at(-1).req.target).toBe('codex/first')
     advance([parent])
     expect(await child()).toContain('no subagent was started')
