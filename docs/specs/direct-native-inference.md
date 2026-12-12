@@ -32,6 +32,10 @@ A family is a provider id (`codex`, a declared provider such as `openrouter`, or
 | Forked skill or skill `model:` alias in a routed conversation | Tier inside the owning conversation's family |
 | Parent on native Claude | Native resolution unchanged |
 
+A tier binding is `{ "provider": P, "tier": frontier|premium|standard|economy }` under `tiers.P` for `P` in
+`codex` or `claude` (provider equals family). Codex bindings resolve to a catalogue model; Claude bindings resolve to a
+native alias for a Claude parent's subagents. Exact ids remain valid explicit overrides for routed families.
+
 `tiers` is an optional top-level block of `rice-multi-models.json`, keyed by family
 id, mapping `default`, `haiku`, `sonnet`, `opus` and `fable` to routed model ids of
 that family. Entries from another family are ignored.

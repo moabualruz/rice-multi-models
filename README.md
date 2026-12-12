@@ -219,6 +219,13 @@ substituting the requested tier. It accepts a matching provider and tier with a 
 `model` slug in the current native catalog. If the command fails or the model is
 unavailable, the hook refuses requests for that tier. No provider settings are passed.
 
+A `{ "provider": ..., "tier": ... }` binding must name its own family's provider (`codex` or `claude`).
+The public tiers map for Claude as fable = frontier, opus = premium, sonnet = standard and haiku = economy.
+A Claude parent can set the same defaults under `tiers.claude` (for example `"default": { "provider": "claude", "tier": "premium" }`).
+The resolver answers with a native alias (`fable`, `opus`, `sonnet`, `haiku`); the session catalogue lists no Claude
+models, so an alias is accepted only when it is one of those four. An unresolved or unaccepted Claude binding refuses the
+spawn instead of falling back to native resolution. Provenance records the exact model that actually ran.
+
 You can also use explicit ids from `/rice-models models`. Without a tier entry, a subagent uses the
 parent's own model. Entries naming a model from another family are ignored.
 
