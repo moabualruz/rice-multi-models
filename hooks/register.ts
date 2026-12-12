@@ -32,7 +32,7 @@ import type { Tier } from './opencode'
 import { catalogueRows, nativeModelEnv, nativeModelSettings } from './picker'
 import { NATIVE_MODEL_LIMITATIONS, RELAUNCH_NOTICE, unknownMetadata } from './catalogue'
 import type { ModelCatalogue } from './catalogue'
-import { runtimeConfig } from './catalogue-runtime'
+import { resolveCodexTiers, runtimeConfig } from './catalogue-runtime'
 import type { PickerRow } from './picker'
 import { candidates, discoveryGuidance, limitsReport, modelsReport, withDiscoverySection } from './discovery'
 import type { FamilyLine } from './discovery'
@@ -161,6 +161,7 @@ function tiers(): TierMap {
 /** The model a family runs on when no conversation of it anchors the choice. */
 function familyDefault(family: string): string | undefined {
   const configured = tiers()[family]?.default
+  if (typeof configured === 'object') return undefined
   if (configured && isRouted(configured)) return configured
   return defaultModel(family)
 }
@@ -186,7 +187,8 @@ function routedFamilies(): string[] {
 function familyLines(): FamilyLine[] {
   const lines: FamilyLine[] = routedFamilies().map(family => ({
     family, label: PROVIDERS[family] ?? family, model: familyDefault(family),
-    tiers: Object.fromEntries(Object.entries(tiers()[family] ?? {}).filter(([tier]) => tier !== 'default')),
+    tiers: Object.fromEntries(Object.entries(tiers()[family] ?? {}).filter(([tier]) => tier !== 'default')
+      .map(([alias, route]) => [alias, typeof route === 'object' ? `unavailable (${route.tier})` : route])),
   }))
   return lines.length ? [...lines, { family: CLAUDE_FAMILY, label: 'Claude (Anthropic)' }] : []
 }
@@ -209,10 +211,13 @@ async function discoverCapacity(port: EvaluatorCapacityPort): Promise<void> {
       catalogue = { models: [], providers: [{ provider: 'runtime', status: 'unavailable', source, error: 'discovery-helper-failed' }] }
     }
   }
+  const observed = catalogue
+  const resolved = await resolveCodexTiers(runtimeConfig(configured, observed), observed, port, CAPACITY_MAX_AGE_MS)
+  if (declared !== configured || catalogue !== observed) return
   catalogueCheckedAt = port.now
   const expiries = catalogue.models.filter(entry => Number.isSafeInteger(entry.observedAt) && entry.observedAt + CAPACITY_MAX_AGE_MS > port.now).map(entry => entry.observedAt + CAPACITY_MAX_AGE_MS)
   capacityExpiresAt = Math.min(port.now + CAPACITY_MAX_AGE_MS, ...expiries)
-  loaded = runtimeConfig(declared, catalogue)
+  loaded = resolved
 }
 
 /** A new catalogue; its native data reaches Claude through the picker sync that follows (see syncPicker). */

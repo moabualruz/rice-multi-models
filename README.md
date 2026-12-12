@@ -197,18 +197,29 @@ on the id.
   that `$.env.get` cannot read, so `agent.spawn` cannot know the resolved child model in that
   case and the row may show the parent's model. Dispatch remains native.
 
-Map tiers to specific models per family in `rice-multi-models.json`:
+Set Codex tiers in `rice-multi-models.json`:
 
 ```json
 {
   "tiers": {
-    "codex": { "haiku": "codex/gpt-6-luna", "opus": "codex/gpt-6.1-sol" },
-    "openrouter": { "default": "openrouter/qwen3-coder" }
+    "codex": {
+      "haiku": { "provider": "codex", "tier": "economy" },
+      "sonnet": { "provider": "codex", "tier": "standard" },
+      "opus": { "provider": "codex", "tier": "premium" },
+      "fable": { "provider": "codex", "tier": "frontier" }
+    }
   }
 }
 ```
 
-Use ids from `/rice-models models`. Without a tier entry, a subagent uses the
+Native Codex tiers can follow available models through the optional `rice-model-tier`
+command on PATH. On discovery and refresh the hook calls
+`rice-model-tier resolve --provider codex --tier economy --json` once per selected tier,
+substituting the requested tier. It accepts a matching provider and tier with a bare
+`model` slug in the current native catalog. If the command fails or the model is
+unavailable, the hook refuses requests for that tier. No provider settings are passed.
+
+You can also use explicit ids from `/rice-models models`. Without a tier entry, a subagent uses the
 parent's own model. Entries naming a model from another family are ignored.
 
 ## What runs where

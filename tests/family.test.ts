@@ -91,6 +91,15 @@ describe('step models', () => {
 })
 
 describe('tiers configuration', () => {
+  test('Codex selectors accept only public levels for their own provider', () => {
+    for (const tier of ['economy', 'standard', 'premium', 'frontier']) {
+      const tiers = { codex: { sonnet: { provider: 'codex', tier } } }
+      expect(parseTiers(tiers)).toEqual({ tiers, errors: [] })
+    }
+    for (const invalid of [{ provider: 'other', tier: 'premium' }, { provider: 'codex', tier: 'unknown' }, { provider: 'codex', tier: 'standard', model: 'pinned' }]) {
+      expect(parseTiers({ codex: { sonnet: invalid } }).errors[0]).toContain('tiers.codex.sonnet')
+    }
+  })
   test('accepts family maps of routed ids', () => {
     expect(parseTiers({ codex: { haiku: 'codex/gpt-mini', default: 'codex/gpt-main' } })).toEqual({ tiers: { codex: { haiku: 'codex/gpt-mini', default: 'codex/gpt-main' } }, errors: [] })
     expect(parseTiers(undefined)).toEqual({ tiers: {}, errors: [] })
