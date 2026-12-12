@@ -6,7 +6,10 @@ export const NATIVE_ALIASES = ['haiku', 'sonnet', 'opus', 'fable'] as const
 export type NativeAlias = typeof NATIVE_ALIASES[number]
 export type Tier = NativeAlias | 'default'
 /** Optional per-family tier models from rice-multi-models.json `tiers`. */
-export type TierMap = Readonly<Record<string, Partial<Record<Tier, string>>>>
+const LEVELS = ['economy', 'standard', 'premium', 'frontier'] as const
+type Level = typeof LEVELS[number]
+type Binding = string | { provider: 'codex'; tier: Level }
+export type TierMap = Readonly<Record<string, Partial<Record<Tier, Binding>>>>
 export const CLAUDE_FAMILY = 'claude'
 
 export type FamilyPorts = {
@@ -70,6 +73,9 @@ export function tierModel(family: string, tier: string | undefined, anchor: stri
   const configured = tiers[family]
   const named = tierOf(tier)
   const chosen = (named ? configured?.[named] : undefined) ?? configured?.default
+  // Discovery replaces each verified selector with its concrete route. An unresolved selector
+  // must stop this request, even when the parent could otherwise serve as a fallback.
+  if (typeof chosen === 'object') throw new Error(`Unavailable ${chosen.provider} tier: ${chosen.tier}`)
   if (chosen !== undefined && ports.isRouted(chosen) && familyOf(chosen, ports) === family) return chosen
   if (anchor !== undefined && ports.isRouted(anchor) && familyOf(anchor, ports) === family) return anchor
   const fallback = ports.defaultModel(family)
@@ -116,13 +122,21 @@ export function stepModel(requested: string, owner: string | undefined, explicit
 export function parseTiers(value: unknown): { tiers: TierMap; errors: string[] } {
   if (value === undefined) return { tiers: {}, errors: [] }
   const errors: string[] = []
-  const tiers: Record<string, Partial<Record<Tier, string>>> = {}
+  const tiers: Record<string, Partial<Record<Tier, Binding>>> = {}
   if (value === null || typeof value !== 'object' || Array.isArray(value)) return { tiers, errors: ['tiers must be an object of family id to { default, haiku, sonnet, opus, fable } model ids'] }
   for (const [family, map] of Object.entries(value)) {
     if (map === null || typeof map !== 'object' || Array.isArray(map)) { errors.push(`tiers.${family} must be an object`); continue }
-    const entry: Partial<Record<Tier, string>> = {}
+    const entry: Partial<Record<Tier, Binding>> = {}
     for (const [tier, model] of Object.entries(map as Record<string, unknown>)) {
       if (tier !== 'default' && !isNativeAlias(tier)) { errors.push(`tiers.${family}.${tier} is not one of default, ${NATIVE_ALIASES.join(', ')}`); continue }
+      if (family === 'codex' && model && typeof model === 'object' && !Array.isArray(model)) {
+        const selection = model as Record<string, unknown>
+        const level = LEVELS.find(value => value === selection['tier'])
+        if (selection['provider'] !== 'codex' || !level || Object.keys(selection).length !== 2) {
+          errors.push(`tiers.codex.${tier} must specify provider codex and one tier from ${LEVELS.join(', ')}`)
+        } else entry[tier as Tier] = { provider: 'codex', tier: level }
+        continue
+      }
       if (typeof model !== 'string' || !model.includes('/')) { errors.push(`tiers.${family}.${tier} must be a routed model id such as ${family}/<model>`); continue }
       entry[tier as Tier] = model
     }

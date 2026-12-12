@@ -2,9 +2,42 @@
 import { isObject, own, parseConfig } from './config'
 import type { ModelCatalogue } from './catalogue'
 import type { Loaded } from './providers'
+import type { EvaluatorCapacityPort } from './evaluator-runtime'
 
 type Json = Record<string, unknown>
 const limit = (value: number | null): number | undefined => typeof value === 'number' && Number.isSafeInteger(value) && value > 0 ? value : undefined
+
+/** Resolve opted-in tiers once per fresh catalogue. Never send provider configuration to the resolver. */
+export async function resolveCodexTiers(loaded: Loaded, catalogue: ModelCatalogue, port: EvaluatorCapacityPort, maxAgeMs: number): Promise<Loaded> {
+  const config = loaded.config
+  const codex = config?.tiers?.codex
+  if (!config || !codex || Object.hasOwn(config.providers, 'codex')) return loaded
+  const entries = Object.entries(codex)
+  const requested = new Set(entries.flatMap(([, value]) => typeof value === 'object' ? [value.tier] : []))
+  if (!requested.size) return loaded
+  const resolved = new Map<string, string>()
+  if (catalogue.providers.some(entry => entry.provider === 'codex' && entry.status === 'fresh')) {
+    const available = new Set(catalogue.models.filter(entry => entry.execution === 'native provider'
+      && Number.isSafeInteger(entry.observedAt) && entry.observedAt <= port.now + 60_000
+      && entry.observedAt + maxAgeMs > port.now).map(entry => entry.model))
+    if (!available.size) return loaded
+    await Promise.all([...requested].map(async tier => {
+      try {
+        const result = await port.run(['rice-model-tier', 'resolve', '--provider', 'codex', '--tier', tier, '--json'], { stdin: '', timeoutMs: 5000 })
+        if (result.exitCode !== 0) return
+        const reply: unknown = JSON.parse(result.stdout)
+        if (!isObject(reply) || reply.provider !== 'codex' || reply.tier !== tier || typeof reply.model !== 'string' || !/^[a-zA-Z0-9][a-zA-Z0-9._-]*$/.test(reply.model)) return
+        const model = `codex/${reply.model}`
+        if (available.has(model)) resolved.set(tier, model)
+      } catch {
+        // Keep the unresolved selector so tierModel refuses this tier without disabling other routes.
+      }
+    }))
+  }
+  const effective = Object.fromEntries(entries.map(([alias, value]) =>
+    [alias, typeof value === 'object' ? resolved.get(value.tier) ?? value : value]))
+  return { ...loaded, config: { ...config, tiers: { ...config.tiers, codex: effective } } }
+}
 
 /** Derive helper configText from a fresh session snapshot, preserving auth and request params verbatim. */
 export function runtimeConfig(loaded: Loaded, catalogue: ModelCatalogue): Loaded {

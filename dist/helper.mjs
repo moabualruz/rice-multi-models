@@ -3795,6 +3795,7 @@ var mintToolId = () => `toolu_rice_${crypto.randomUUID().replaceAll("-", "").sli
 
 // hooks/family.ts
 var NATIVE_ALIASES = ["haiku", "sonnet", "opus", "fable"];
+var LEVELS = ["economy", "standard", "premium", "frontier"];
 function isNativeAlias(model2) {
   return model2 !== void 0 && NATIVE_ALIASES.includes(model2);
 }
@@ -3812,6 +3813,14 @@ function parseTiers(value) {
     for (const [tier, model2] of Object.entries(map)) {
       if (tier !== "default" && !isNativeAlias(tier)) {
         errors.push(`tiers.${family}.${tier} is not one of default, ${NATIVE_ALIASES.join(", ")}`);
+        continue;
+      }
+      if (family === "codex" && model2 && typeof model2 === "object" && !Array.isArray(model2)) {
+        const selection = model2;
+        const level = LEVELS.find((value2) => value2 === selection["tier"]);
+        if (selection["provider"] !== "codex" || !level || Object.keys(selection).length !== 2) {
+          errors.push(`tiers.codex.${tier} must specify provider codex and one tier from ${LEVELS.join(", ")}`);
+        } else entry[tier] = { provider: "codex", tier: level };
         continue;
       }
       if (typeof model2 !== "string" || !model2.includes("/")) {

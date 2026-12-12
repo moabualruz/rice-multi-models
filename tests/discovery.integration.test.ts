@@ -62,6 +62,7 @@ const processCalls: string[][] = []
 const discoveries: { argv: string[]; input: { configText: string; approved: string[] } }[] = []
 let discoveryOverride: ModelCatalogue | undefined
 let discoveryUnavailable = false
+let tierReply: unknown
 const observedAt = 1_800_000_000_000
 const discoveredModel = (model: string, source = 'Codex authenticated models endpoint'): ModelCatalogue['models'][number] => ({ model, label: `Fixture ${model}`, execution: 'native provider', source, observedAt, metadata: unknownMetadata() })
 const freshCatalogue = (configText: string): ModelCatalogue => {
@@ -124,6 +125,10 @@ const host: any = {
     run: async (argv: string[], options: any = {}) => {
       processRunCount++
       processCalls.push(argv)
+      if (argv[0] === 'rice-model-tier') {
+        expect(options.stdin).toBe('')
+        return { exitCode: 0, stdout: JSON.stringify(tierReply), stderr: '' }
+      }
       if (argv[2] === 'discover') {
         const input = JSON.parse(options.stdin)
         discoveries.push({ argv, input })
@@ -275,6 +280,62 @@ test('empty or failed discovery removes all candidates without a default or cach
     }
   } finally {
     discoveryUnavailable = false
+    discoveryOverride = undefined
+    await reload({})
+  }
+})
+
+test('opted-in Codex tiers refresh only to available models and never send a selector to Codex', async () => {
+  const parent = 'codex/parent'
+  const child = async () => {
+    const { received, result } = await spawn(parent, 'Explore', 'haiku')
+    return received?.model ?? result.deny
+  }
+  const calls = () => processCalls.filter(argv => argv[0] === 'rice-model-tier')
+  const before = calls().length
+  const originalClock = host.clock.now
+  let now = observedAt
+  host.clock.now = async () => now
+  const advance = (models: string[]) => {
+    now += 301_000
+    discoveryOverride!.models = models.map(model => ({ ...discoveredModel(model), observedAt: now }))
+  }
+  try {
+    config = JSON.stringify({ providers: { fixture: provider('local') }, tiers: {
+      codex: { haiku: { provider: 'codex', tier: 'economy' }, sonnet: { provider: 'codex', tier: 'economy' }, opus: 'codex/explicit' },
+      fixture: { haiku: 'fixture/local' },
+    } })
+    discoveryOverride = { models: [parent, 'codex/first', 'codex/second'].map(model => discoveredModel(model)), providers: [{ provider: 'codex', status: 'fresh', source: 'fixture' }] }
+    tierReply = { provider: 'codex', tier: 'economy', model: 'first' }
+    await command('reload')
+    expect(await child()).toBe('codex/first')
+    expect((await spawn(parent, 'general-purpose', 'opus')).received.model).toBe('codex/explicit')
+    expect((await spawn('fixture/local', 'Explore', 'haiku')).received.model).toBe('fixture/local')
+    expect(calls().slice(before)).toEqual([['rice-model-tier', 'resolve', '--provider', 'codex', '--tier', 'economy', '--json']])
+    tierReply = { provider: 'codex', tier: 'economy', model: 'second' }
+    advance([parent, 'codex/second'])
+    const current = await spawn(parent, 'Explore', 'haiku')
+    expect(current.received.model).toBe('codex/second')
+    tierReply = { provider: 'codex', tier: 'economy', model: 'first' }
+    advance([parent, 'codex/first'])
+    for await (const _chunk of hook('turn.step')(host, { agentId: current.id, model: 'haiku', turnId: 'expired-tier', index: 0 }, async function* () { throw new Error('unexpected native step') })) { /* drain */ }
+    expect(wires.at(-1).req.target).toBe('codex/first')
+    advance([parent])
+    expect(await child()).toContain('no subagent was started')
+    advance([parent, 'codex/first'])
+    for (const bad of [{ provider: 'other', tier: 'economy', model: 'first' }, { provider: 'codex', tier: 'premium', model: 'first' }, { provider: 'codex', tier: 'economy', model: 'missing' }, undefined]) {
+      tierReply = bad
+      await command('refresh')
+      expect(await child()).toContain('no subagent was started')
+    }
+    discoveryOverride.providers[0]!.status = 'unavailable'
+    const count = calls().length
+    await command('refresh')
+    expect(calls()).toHaveLength(count)
+    expect(await child()).toContain('no subagent was started')
+  } finally {
+    host.clock.now = originalClock
+    tierReply = undefined
     discoveryOverride = undefined
     await reload({})
   }

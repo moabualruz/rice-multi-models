@@ -32,7 +32,7 @@ import type { Tier } from './opencode'
 import { catalogueRows, nativeModelEnv, nativeModelSettings } from './picker'
 import { NATIVE_MODEL_LIMITATIONS, RELAUNCH_NOTICE, unknownMetadata } from './catalogue'
 import type { ModelCatalogue } from './catalogue'
-import { runtimeConfig } from './catalogue-runtime'
+import { resolveCodexTiers, runtimeConfig } from './catalogue-runtime'
 import type { PickerRow } from './picker'
 import { candidates, discoveryGuidance, limitsReport, modelsReport, withDiscoverySection } from './discovery'
 import type { FamilyLine } from './discovery'
@@ -161,6 +161,7 @@ function tiers(): TierMap {
 /** The model a family runs on when no conversation of it anchors the choice. */
 function familyDefault(family: string): string | undefined {
   const configured = tiers()[family]?.default
+  if (typeof configured === 'object') return undefined
   if (configured && isRouted(configured)) return configured
   return defaultModel(family)
 }
@@ -186,7 +187,8 @@ function routedFamilies(): string[] {
 function familyLines(): FamilyLine[] {
   const lines: FamilyLine[] = routedFamilies().map(family => ({
     family, label: PROVIDERS[family] ?? family, model: familyDefault(family),
-    tiers: Object.fromEntries(Object.entries(tiers()[family] ?? {}).filter(([tier]) => tier !== 'default')),
+    tiers: Object.fromEntries(Object.entries(tiers()[family] ?? {}).filter(([tier]) => tier !== 'default')
+      .map(([alias, route]) => [alias, typeof route === 'object' ? `unavailable (${route.tier})` : route])),
   }))
   return lines.length ? [...lines, { family: CLAUDE_FAMILY, label: 'Claude (Anthropic)' }] : []
 }
@@ -209,10 +211,13 @@ async function discoverCapacity(port: EvaluatorCapacityPort): Promise<void> {
       catalogue = { models: [], providers: [{ provider: 'runtime', status: 'unavailable', source, error: 'discovery-helper-failed' }] }
     }
   }
+  const observed = catalogue
+  const resolved = await resolveCodexTiers(runtimeConfig(configured, observed), observed, port, CAPACITY_MAX_AGE_MS)
+  if (declared !== configured || catalogue !== observed) return
   catalogueCheckedAt = port.now
   const expiries = catalogue.models.filter(entry => Number.isSafeInteger(entry.observedAt) && entry.observedAt + CAPACITY_MAX_AGE_MS > port.now).map(entry => entry.observedAt + CAPACITY_MAX_AGE_MS)
   capacityExpiresAt = Math.min(port.now + CAPACITY_MAX_AGE_MS, ...expiries)
-  loaded = runtimeConfig(declared, catalogue)
+  loaded = resolved
 }
 
 /** A new catalogue; its native data reaches Claude through the picker sync that follows (see syncPicker). */
@@ -235,6 +240,13 @@ async function refreshCapacity(port: EvaluatorCapacityPort): Promise<void> {
 
 async function ensureFreshCapacity($: EngineInterface): Promise<void> {
   await refreshCapacity({ now: await $.clock.now(), helper: helperFile($.plugin.root), approved: [...await approvedSet($)], run: (argv, options) => $.process.run(argv, options) })
+}
+
+/** Resolve aliases against current offerings before converting them into concrete model IDs. */
+async function ensureFreshTiers($: EngineInterface): Promise<void> {
+  if (Object.values(declared.config?.tiers?.codex ?? {}).some(value => typeof value === 'object')) {
+    await ensureFreshCapacity($)
+  }
 }
 
 /** Each configured alias and the `provider/model` it names, so the alias id carries its target's native data. */
@@ -575,6 +587,7 @@ async function restoreOwner($: EngineInterface, id: string): Promise<void> {
 
 /** The model a step runs on: native aliases stay in the observed owning conversation's family. */
 async function stepOwnerModel($: EngineInterface, e: TurnStepInput): Promise<string> {
+  if (!isRouted(e.model)) await ensureFreshTiers($)
   if (e.agentId === undefined) return stepModel(e.model, await $.session.model(), false, tiers(), familyPorts)
   if (isRouted(e.model)) return e.model
   await restoreOwner($, e.agentId)
@@ -1473,6 +1486,7 @@ export const register: Register = on => {
       const owner = agentModels.get(e.parentAgentId)
       if (owner && (claimedRefusal(owner) || spawnDecisions.get(e.parentAgentId)?.family !== CLAUDE_FAMILY && !isRouted(owner))) return { deny: `${PLUGIN}: the nested Agent parent model is unavailable; no subagent was started` }
     }
+    if (!e.fork) await ensureFreshTiers($)
     const parentModel = e.parentAgentId === undefined
       ? stepModel(e.parentModel, await $.session.model(), false, tiers(), familyPorts)
       : agentModels.get(e.parentAgentId) ?? e.parentModel
