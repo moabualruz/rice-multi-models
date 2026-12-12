@@ -31,9 +31,9 @@ var __toESM = (mod, isNodeMode, target) => (target = mod != null ? __create(__ge
   mod
 ));
 
-// node_modules/ws/lib/constants.js
+// ../rice-multi-models/node_modules/ws/lib/constants.js
 var require_constants = __commonJS({
-  "node_modules/ws/lib/constants.js"(exports, module) {
+  "../rice-multi-models/node_modules/ws/lib/constants.js"(exports, module) {
     "use strict";
     var BINARY_TYPES = ["nodebuffer", "arraybuffer", "fragments"];
     var hasBlob = typeof Blob !== "undefined";
@@ -54,9 +54,9 @@ var require_constants = __commonJS({
   }
 });
 
-// node_modules/ws/lib/buffer-util.js
+// ../rice-multi-models/node_modules/ws/lib/buffer-util.js
 var require_buffer_util = __commonJS({
-  "node_modules/ws/lib/buffer-util.js"(exports, module) {
+  "../rice-multi-models/node_modules/ws/lib/buffer-util.js"(exports, module) {
     "use strict";
     var { EMPTY_BUFFER } = require_constants();
     var FastBuffer = Buffer[Symbol.species];
@@ -129,9 +129,9 @@ var require_buffer_util = __commonJS({
   }
 });
 
-// node_modules/ws/lib/limiter.js
+// ../rice-multi-models/node_modules/ws/lib/limiter.js
 var require_limiter = __commonJS({
-  "node_modules/ws/lib/limiter.js"(exports, module) {
+  "../rice-multi-models/node_modules/ws/lib/limiter.js"(exports, module) {
     "use strict";
     var kDone = Symbol("kDone");
     var kRun = Symbol("kRun");
@@ -179,9 +179,9 @@ var require_limiter = __commonJS({
   }
 });
 
-// node_modules/ws/lib/permessage-deflate.js
+// ../rice-multi-models/node_modules/ws/lib/permessage-deflate.js
 var require_permessage_deflate = __commonJS({
-  "node_modules/ws/lib/permessage-deflate.js"(exports, module) {
+  "../rice-multi-models/node_modules/ws/lib/permessage-deflate.js"(exports, module) {
     "use strict";
     var zlib = __require("zlib");
     var bufferUtil = require_buffer_util();
@@ -562,9 +562,9 @@ var require_permessage_deflate = __commonJS({
   }
 });
 
-// node_modules/ws/lib/validation.js
+// ../rice-multi-models/node_modules/ws/lib/validation.js
 var require_validation = __commonJS({
-  "node_modules/ws/lib/validation.js"(exports, module) {
+  "../rice-multi-models/node_modules/ws/lib/validation.js"(exports, module) {
     "use strict";
     var { isUtf8 } = __require("buffer");
     var { hasBlob } = require_constants();
@@ -763,9 +763,9 @@ var require_validation = __commonJS({
   }
 });
 
-// node_modules/ws/lib/receiver.js
+// ../rice-multi-models/node_modules/ws/lib/receiver.js
 var require_receiver = __commonJS({
-  "node_modules/ws/lib/receiver.js"(exports, module) {
+  "../rice-multi-models/node_modules/ws/lib/receiver.js"(exports, module) {
     "use strict";
     var { Writable } = __require("stream");
     var PerMessageDeflate2 = require_permessage_deflate();
@@ -1386,9 +1386,9 @@ var require_receiver = __commonJS({
   }
 });
 
-// node_modules/ws/lib/sender.js
+// ../rice-multi-models/node_modules/ws/lib/sender.js
 var require_sender = __commonJS({
-  "node_modules/ws/lib/sender.js"(exports, module) {
+  "../rice-multi-models/node_modules/ws/lib/sender.js"(exports, module) {
     "use strict";
     var { Duplex } = __require("stream");
     var { randomFillSync } = __require("crypto");
@@ -1879,9 +1879,9 @@ var require_sender = __commonJS({
   }
 });
 
-// node_modules/ws/lib/event-target.js
+// ../rice-multi-models/node_modules/ws/lib/event-target.js
 var require_event_target = __commonJS({
-  "node_modules/ws/lib/event-target.js"(exports, module) {
+  "../rice-multi-models/node_modules/ws/lib/event-target.js"(exports, module) {
     "use strict";
     var { kForOnEventAttribute, kListener } = require_constants();
     var kCode = Symbol("kCode");
@@ -2108,9 +2108,9 @@ var require_event_target = __commonJS({
   }
 });
 
-// node_modules/ws/lib/extension.js
+// ../rice-multi-models/node_modules/ws/lib/extension.js
 var require_extension = __commonJS({
-  "node_modules/ws/lib/extension.js"(exports, module) {
+  "../rice-multi-models/node_modules/ws/lib/extension.js"(exports, module) {
     "use strict";
     var { tokenChars } = require_validation();
     function push(dest, name, elem) {
@@ -2261,9 +2261,9 @@ var require_extension = __commonJS({
   }
 });
 
-// node_modules/ws/lib/websocket.js
+// ../rice-multi-models/node_modules/ws/lib/websocket.js
 var require_websocket = __commonJS({
-  "node_modules/ws/lib/websocket.js"(exports, module) {
+  "../rice-multi-models/node_modules/ws/lib/websocket.js"(exports, module) {
     "use strict";
     var EventEmitter = __require("events");
     var https = __require("https");
@@ -3170,9 +3170,9 @@ var require_websocket = __commonJS({
   }
 });
 
-// node_modules/ws/lib/stream.js
+// ../rice-multi-models/node_modules/ws/lib/stream.js
 var require_stream = __commonJS({
-  "node_modules/ws/lib/stream.js"(exports, module) {
+  "../rice-multi-models/node_modules/ws/lib/stream.js"(exports, module) {
     "use strict";
     var WebSocket2 = require_websocket();
     var { Duplex } = __require("stream");
@@ -3268,9 +3268,9 @@ var require_stream = __commonJS({
   }
 });
 
-// node_modules/ws/lib/subprotocol.js
+// ../rice-multi-models/node_modules/ws/lib/subprotocol.js
 var require_subprotocol = __commonJS({
-  "node_modules/ws/lib/subprotocol.js"(exports, module) {
+  "../rice-multi-models/node_modules/ws/lib/subprotocol.js"(exports, module) {
     "use strict";
     var { tokenChars } = require_validation();
     function parse(header) {
@@ -3313,9 +3313,9 @@ var require_subprotocol = __commonJS({
   }
 });
 
-// node_modules/ws/lib/websocket-server.js
+// ../rice-multi-models/node_modules/ws/lib/websocket-server.js
 var require_websocket_server = __commonJS({
-  "node_modules/ws/lib/websocket-server.js"(exports, module) {
+  "../rice-multi-models/node_modules/ws/lib/websocket-server.js"(exports, module) {
     "use strict";
     var EventEmitter = __require("events");
     var http = __require("http");
@@ -3796,6 +3796,8 @@ var mintToolId = () => `toolu_rice_${crypto.randomUUID().replaceAll("-", "").sli
 // hooks/family.ts
 var NATIVE_ALIASES = ["haiku", "sonnet", "opus", "fable"];
 var LEVELS = ["economy", "standard", "premium", "frontier"];
+var BOUND_PROVIDERS = ["codex", "claude"];
+var CLAUDE_FAMILY = "claude";
 function isNativeAlias(model2) {
   return model2 !== void 0 && NATIVE_ALIASES.includes(model2);
 }
@@ -3815,12 +3817,17 @@ function parseTiers(value) {
         errors.push(`tiers.${family}.${tier} is not one of default, ${NATIVE_ALIASES.join(", ")}`);
         continue;
       }
-      if (family === "codex" && model2 && typeof model2 === "object" && !Array.isArray(model2)) {
+      if (model2 && typeof model2 === "object" && !Array.isArray(model2)) {
         const selection = model2;
         const level = LEVELS.find((value2) => value2 === selection["tier"]);
-        if (selection["provider"] !== "codex" || !level || Object.keys(selection).length !== 2) {
-          errors.push(`tiers.codex.${tier} must specify provider codex and one tier from ${LEVELS.join(", ")}`);
-        } else entry[tier] = { provider: "codex", tier: level };
+        if (!BOUND_PROVIDERS.includes(family)) errors.push(`tiers.${family}.${tier} has no tier bindings for provider ${family}; use a routed model id`);
+        else if (selection["provider"] !== family || !level || Object.keys(selection).length !== 2) {
+          errors.push(`tiers.${family}.${tier} must specify provider ${family} and one tier from ${LEVELS.join(", ")}`);
+        } else entry[tier] = { provider: family, tier: level };
+        continue;
+      }
+      if (family === CLAUDE_FAMILY) {
+        errors.push(`tiers.${family}.${tier} must be a { provider: "claude", tier } binding`);
         continue;
       }
       if (typeof model2 !== "string" || !model2.includes("/")) {
@@ -6156,7 +6163,7 @@ function openaiInstructions(runtime) {
 ${instructions}`;
 }
 
-// node_modules/ws/wrapper.mjs
+// ../rice-multi-models/node_modules/ws/wrapper.mjs
 var import_stream = __toESM(require_stream(), 1);
 var import_extension = __toESM(require_extension(), 1);
 var import_permessage_deflate = __toESM(require_permessage_deflate(), 1);
