@@ -242,6 +242,13 @@ async function ensureFreshCapacity($: EngineInterface): Promise<void> {
   await refreshCapacity({ now: await $.clock.now(), helper: helperFile($.plugin.root), approved: [...await approvedSet($)], run: (argv, options) => $.process.run(argv, options) })
 }
 
+/** Resolve aliases against current offerings before converting them into concrete model IDs. */
+async function ensureFreshTiers($: EngineInterface): Promise<void> {
+  if (Object.values(declared.config?.tiers?.codex ?? {}).some(value => typeof value === 'object')) {
+    await ensureFreshCapacity($)
+  }
+}
+
 /** Each configured alias and the `provider/model` it names, so the alias id carries its target's native data. */
 function aliasTargets(): Record<string, string> {
   return Object.fromEntries(Object.entries(loaded.config?.aliases ?? {}).map(([name, alias]) => [name, alias.target]))
@@ -580,6 +587,7 @@ async function restoreOwner($: EngineInterface, id: string): Promise<void> {
 
 /** The model a step runs on: native aliases stay in the observed owning conversation's family. */
 async function stepOwnerModel($: EngineInterface, e: TurnStepInput): Promise<string> {
+  if (!isRouted(e.model)) await ensureFreshTiers($)
   if (e.agentId === undefined) return stepModel(e.model, await $.session.model(), false, tiers(), familyPorts)
   if (isRouted(e.model)) return e.model
   await restoreOwner($, e.agentId)
@@ -1478,6 +1486,7 @@ export const register: Register = on => {
       const owner = agentModels.get(e.parentAgentId)
       if (owner && (claimedRefusal(owner) || spawnDecisions.get(e.parentAgentId)?.family !== CLAUDE_FAMILY && !isRouted(owner))) return { deny: `${PLUGIN}: the nested Agent parent model is unavailable; no subagent was started` }
     }
+    if (!e.fork) await ensureFreshTiers($)
     const parentModel = e.parentAgentId === undefined
       ? stepModel(e.parentModel, await $.session.model(), false, tiers(), familyPorts)
       : agentModels.get(e.parentAgentId) ?? e.parentModel

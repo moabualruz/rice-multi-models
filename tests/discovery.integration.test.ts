@@ -293,6 +293,13 @@ test('opted-in Codex tiers refresh only to available models and never send a sel
   }
   const calls = () => processCalls.filter(argv => argv[0] === 'rice-model-tier')
   const before = calls().length
+  const originalClock = host.clock.now
+  let now = observedAt
+  host.clock.now = async () => now
+  const advance = (models: string[]) => {
+    now += 301_000
+    discoveryOverride!.models = models.map(model => ({ ...discoveredModel(model), observedAt: now }))
+  }
   try {
     config = JSON.stringify({ providers: { fixture: provider('local') }, tiers: {
       codex: { haiku: { provider: 'codex', tier: 'economy' }, sonnet: { provider: 'codex', tier: 'economy' }, opus: 'codex/explicit' },
@@ -306,8 +313,15 @@ test('opted-in Codex tiers refresh only to available models and never send a sel
     expect((await spawn('fixture/local', 'Explore', 'haiku')).received.model).toBe('fixture/local')
     expect(calls().slice(before)).toEqual([['rice-model-tier', 'resolve', '--provider', 'codex', '--tier', 'economy', '--json']])
     tierReply = { provider: 'codex', tier: 'economy', model: 'second' }
-    await command('refresh')
+    advance([parent, 'codex/second'])
     expect(await child()).toBe('codex/second')
+    tierReply = { provider: 'codex', tier: 'economy', model: 'first' }
+    advance([parent, 'codex/first'])
+    for await (const _chunk of hook('turn.step')(host, { model: 'haiku', turnId: 'expired-tier', index: 0 }, async function* () { throw new Error('unexpected native step') })) { /* drain */ }
+    expect(wires.at(-1).req.target).toBe('codex/first')
+    advance([parent])
+    expect(await child()).toContain('no subagent was started')
+    advance([parent, 'codex/first'])
     for (const bad of [{ provider: 'other', tier: 'economy', model: 'first' }, { provider: 'codex', tier: 'premium', model: 'first' }, { provider: 'codex', tier: 'economy', model: 'missing' }, undefined]) {
       tierReply = bad
       await command('refresh')
@@ -319,6 +333,7 @@ test('opted-in Codex tiers refresh only to available models and never send a sel
     expect(calls()).toHaveLength(count)
     expect(await child()).toContain('no subagent was started')
   } finally {
+    host.clock.now = originalClock
     tierReply = undefined
     discoveryOverride = undefined
     await reload({})
