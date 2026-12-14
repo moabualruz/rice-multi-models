@@ -55,7 +55,7 @@ export async function runChildCase({ label, native, seeded = true, background = 
     return result
   })
 `
-  writeFileSync(file, source.slice(0, head) + observer + source.slice(head, close) + `
+  writeFileSync(file, "import { isSummaryRequest } from './native-compaction'\n" + source.slice(0, head) + observer + source.slice(head, close) + `
   on('state.get', {plugin:'rice-multi-models',key:'prefs'}, () => ({value:{value:{effort:null,transport:'auto',helper:'once'},version:0}}))
   on('process.run', async ($, e, next) => {
     if (!e.argv.includes('discover')) return next(e)
@@ -69,7 +69,7 @@ export async function runChildCase({ label, native, seeded = true, background = 
     if (!e.argv.includes('once')) return yield* next(e)
     const req=JSON.parse(e.input||'{}').req
     const last=JSON.stringify(req.transcript.at(-1))
-    const isSummary=last.includes('<analysis>')&&last.includes('<summary>')
+    const isSummary=isSummaryRequest(last)
     const child=req.who!=='main'
     const n=isSummary?++summaryCount:child?++childStep:++parentStep
     if(!isSummary&&!child&&n>1&&${JSON.stringify(background)})await childDone

@@ -10,6 +10,11 @@ export const TRANSCRIPT_TOKEN = '{{transcript}}'
 export const SUMMARY_MARK = 'RICECAPTURESUMMARYBODY'
 export const INSTRUCTIONS_MARK = 'ZZRICECAPTUREINSTRUCTIONSZZ'
 
+/** Identify summary requests in the isolated capture. Newer hosts omit the analysis block. */
+export function isSummaryRequest(text: string): boolean {
+  return text.includes('<summary>') && (text.includes('<analysis>') || (text.includes('<example>') && text.includes('</summary>')))
+}
+
 /** The summary prompt and summary message of one Claude Code version, with the slots filled in at use. */
 export type CompactionTemplate = {
   version: string

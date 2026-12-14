@@ -2,7 +2,7 @@
 // throwaway folder, against a loopback stub (helper/native-run.ts): no network, no account, none of the person's
 // settings, plugins or sessions. Two real `/compact` runs are recorded, one without instructions and one with a
 // known marker, and hooks/native-compaction.ts turns them into a template. The caller caches the result per version.
-import { deriveTemplate, INSTRUCTIONS_MARK, SUMMARY_MARK, type CompactionTemplate } from '../hooks/native-compaction.ts'
+import { deriveTemplate, isSummaryRequest, INSTRUCTIONS_MARK, SUMMARY_MARK, type CompactionTemplate } from '../hooks/native-compaction.ts'
 import { runNative, textOf } from './native-run.ts'
 
 /** Runs the capture; rejects when the installed claude does not behave as expected. */
@@ -13,8 +13,7 @@ export async function captureCompaction(outer?: AbortSignal): Promise<Compaction
     script: ['capture one', '/compact', 'capture two', `/compact ${INSTRUCTIONS_MARK}`],
     answer: parsed => {
       const last = textOf((parsed.messages as { content?: unknown }[] | undefined)?.at(-1)?.content)
-      // The summary request is the one that asks for the two blocks its answer is read by.
-      const summary = last.includes('<analysis>') && last.includes('<summary>')
+      const summary = isSummaryRequest(last)
       if (summary) prompts.push(last)
       return { text: summary ? `<analysis>analysis</analysis>\n<summary>\n${SUMMARY_MARK}\n</summary>` : 'ok' }
     },
