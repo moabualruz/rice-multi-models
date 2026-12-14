@@ -3,7 +3,7 @@ import { request as httpRequest } from 'node:http'
 import { request as httpsRequest } from 'node:https'
 import { Readable } from 'node:stream'
 import type { StepEvent, StepWire } from '../hooks/protocol.ts'
-import type { PublicWebFetchInput, PublicWebFetchResult } from '../hooks/web-fetch.ts'
+import type { PublicWebFetchInput, PublicWebFetchResult, WebFetchOutcome } from '../hooks/web-fetch.ts'
 import { parseConfig } from '../hooks/config.ts'
 import { fetchProviderProtocol } from '../hooks/fetch-config.ts'
 import { resolve } from '../hooks/names.ts'
@@ -26,7 +26,6 @@ type Ports = {
   now: () => number
   observe: (attempt: { tier: string; status: 'unavailable' | 'success'; service?: string }) => void
 }
-export type WebFetchOutcome = PublicWebFetchResult | { kind: 'native-fallback'; url: string; prompt: string; offset?: number }
 
 export class WebFetchUnavailable extends Error {
   constructor(readonly phase: 'input' | 'security' | 'retrieval' | 'content' | 'extraction', message: string, readonly terminal = false) { super(message); this.name = 'WebFetchUnavailable' }

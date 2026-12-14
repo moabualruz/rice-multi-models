@@ -82,8 +82,9 @@ export function parseSearchCommand(args: string): ParsedSearchCommand {
   const words = args.trim() ? args.trim().split(/\s+/) : []
   if (words.length === 0) return { action: 'status' }
   if (words[0] === 'setup' && words.length === 1) return { action: 'setup' }
-  if (words[0] === 'remove' && words.length === 2 && NAME.test(words[1])) return { action: 'edit', edit: { op: 'remove', name: words[1] } }
-  if (words[0] === 'priority' && words.length === 3 && NAME.test(words[1]) && /^\d+$/.test(words[2]) && searchPriority(Number(words[2]))) return { action: 'edit', edit: { op: 'priority', name: words[1], priority: Number(words[2]) } }
+  const [, name = '', priorityText = ''] = words
+  if (words[0] === 'remove' && words.length === 2 && NAME.test(name)) return { action: 'edit', edit: { op: 'remove', name } }
+  if (words[0] === 'priority' && words.length === 3 && NAME.test(name) && /^\d+$/.test(priorityText) && searchPriority(Number(priorityText))) return { action: 'edit', edit: { op: 'priority', name, priority: Number(priorityText) } }
   if (words[0] !== 'add' || words.length < 4) return { error: USAGE }
   const options = new Map<string, string>()
   for (const word of words.slice(4)) {

@@ -1,6 +1,12 @@
 // Operational protocol extras only. The native transcript remains the conversation owner.
 import type { Kind } from './config'
-import type { Placed } from '../helper/styx/history'
+
+// Shared with helper/styx/history.ts (see LICENSES/claude-styx.MIT.txt).
+// A thinking block as the model sent it, to be sent back whole: its text and signature, or the data of a
+// redacted one.
+export type Thinking = { type: 'thinking'; thinking: string; signature: string } | { type: 'redacted_thinking'; data: string }
+// A thinking block and its place in its turn: how many of the turn's text and tool_use blocks came before it.
+export type Placed = { at: number; block: Thinking }
 
 export type ContinuationPolicy = { mode: 'off' } | { mode: 'durable'; maxAgeSeconds: number }
 export const CONTINUATION_OFF: ContinuationPolicy = { mode: 'off' }

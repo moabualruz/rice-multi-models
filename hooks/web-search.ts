@@ -46,3 +46,6 @@ export function publicWebSearchResult(query: string, sources: readonly SearchSou
     durationSeconds: Math.max(0, durationSeconds), ...(Number.isSafeInteger(calls) && Number(calls) >= 0 ? { searchCount: calls } : {}),
   }
 }
+
+export type ToolSearchOutcome = { kind: 'answered'; stage: 'provider-native' | 'configured-service'; result: PublicWebSearchResult }
+  | { kind: 'native-fallback'; stage: 'claude-native'; reason: string; request: PublicWebSearchInput }
