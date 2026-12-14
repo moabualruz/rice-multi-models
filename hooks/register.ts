@@ -10,7 +10,7 @@ import type { EngineInterface, ModelCompleteResult, ModelUsage, Origin, Register
 import { AGENT_TOOL, CARRIER_VALUE, agentLabel, classifyCall, emptyCarrier, entryOf, exactModelIds, forgetEntry, markDescription, pickRequested, recordEntry, unmarkDescription, withDescriptionSuffix } from './agent-model'
 import { BUILTIN_AGENTS, HANDBACK_TOOL, identityLine, isFork, toolFilter } from './agents'
 import type { AgentDef } from './agents'
-import { CLAUDE_FAMILY, familyOf, isNativeAlias, spawnDecision, stepModel } from './family'
+import { BOUND_PROVIDERS, CLAUDE_FAMILY, familyOf, isNativeAlias, spawnDecision, stepModel } from './family'
 import type { FamilyPorts, SpawnDecision, TierMap } from './family'
 import { collectText, helperStep, preferSession, readyLine, sessionHelper, setSessionHelper } from './backend'
 import type { HelperPort } from './backend'
@@ -32,7 +32,7 @@ import type { Tier } from './opencode'
 import { catalogueRows, nativeModelEnv, nativeModelSettings } from './picker'
 import { NATIVE_MODEL_LIMITATIONS, RELAUNCH_NOTICE, unknownMetadata } from './catalogue'
 import type { ModelCatalogue } from './catalogue'
-import { resolveCodexTiers, runtimeConfig } from './catalogue-runtime'
+import { resolveTierBindings, runtimeConfig } from './catalogue-runtime'
 import type { PickerRow } from './picker'
 import { candidates, discoveryGuidance, limitsReport, modelsReport, withDiscoverySection } from './discovery'
 import type { FamilyLine } from './discovery'
@@ -210,7 +210,7 @@ async function discoverCapacity(port: EvaluatorCapacityPort): Promise<void> {
     }
   }
   const observed = catalogue
-  const resolved = await resolveCodexTiers(runtimeConfig(configured, observed), observed, port, CAPACITY_MAX_AGE_MS)
+  const resolved = await resolveTierBindings(runtimeConfig(configured, observed), observed, port, CAPACITY_MAX_AGE_MS)
   if (declared !== configured || catalogue !== observed) return
   catalogueCheckedAt = port.now
   const expiries = catalogue.models.filter(entry => Number.isSafeInteger(entry.observedAt) && entry.observedAt + CAPACITY_MAX_AGE_MS > port.now).map(entry => entry.observedAt + CAPACITY_MAX_AGE_MS)
@@ -242,7 +242,7 @@ async function ensureFreshCapacity($: EngineInterface): Promise<void> {
 
 /** Resolve aliases against current offerings before converting them into concrete model IDs. */
 async function ensureFreshTiers($: EngineInterface): Promise<void> {
-  if (Object.values(declared.config?.tiers?.codex ?? {}).some(value => typeof value === 'object')) {
+  if (BOUND_PROVIDERS.some(provider => Object.values(declared.config?.tiers?.[provider] ?? {}).some(value => typeof value === 'object'))) {
     await ensureFreshCapacity($)
   }
 }

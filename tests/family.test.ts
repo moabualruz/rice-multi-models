@@ -90,6 +90,34 @@ describe('step models', () => {
   })
 })
 
+describe('Claude tier bindings', () => {
+  const claude = (tiers: object, input: Partial<Parameters<typeof spawnDecision>[0]> = {}) => spawnDecision({ parentModel: 'sonnet', fork: false, ...input }, { claude: tiers } as never, ports)
+  test('a resolved alias binding sets the native alias a Claude parent spawns on', () => {
+    expect(claude({ haiku: 'sonnet' }, { requested: 'haiku' })).toMatchObject({ model: 'sonnet', family: CLAUDE_FAMILY, explicit: false })
+    expect(claude({ default: 'opus' })).toMatchObject({ model: 'opus', family: CLAUDE_FAMILY })
+    expect(claude({ default: 'opus' }, { definitionModel: 'inherit' })).toMatchObject({ model: 'opus' })
+  })
+  test('an unresolved selector refuses the spawn instead of falling back to native resolution', () => {
+    expect(() => claude({ haiku: { provider: 'claude', tier: 'economy' } }, { requested: 'haiku' })).toThrow('Unavailable claude tier: economy')
+  })
+  test('unbound requests, explicit native ids and forks stay native', () => {
+    expect(claude({ haiku: 'sonnet' }, { requested: 'opus' }).model).toBeUndefined()
+    expect(claude({ default: 'opus' }, { requested: 'claude-sonnet-5-5' })).toMatchObject({ explicit: true })
+    expect(claude({ default: 'opus' }, { requested: 'claude-sonnet-5-5' }).model).toBeUndefined()
+    expect(claude({ default: 'opus' }, { fork: true }).model).toBeUndefined()
+  })
+  test('bindings are accepted for any known provider only under its own family', () => {
+    const tiers = { claude: { haiku: { provider: 'claude', tier: 'economy' }, default: { provider: 'claude', tier: 'premium' } } }
+    expect(parseTiers(tiers)).toEqual({ tiers, errors: [] })
+    expect(parseTiers({ claude: { haiku: { provider: 'codex', tier: 'economy' } } }).errors[0]).toContain('tiers.claude.haiku must specify provider claude')
+    expect(parseTiers({ codex: { haiku: { provider: 'claude', tier: 'economy' } } }).errors[0]).toContain('tiers.codex.haiku must specify provider codex')
+    expect(parseTiers({ zeta: { haiku: { provider: 'zeta', tier: 'economy' } } }).errors[0]).toContain('no tier bindings for provider zeta')
+  })
+  test('exact ids stay valid explicit overrides', () => {
+    expect(parseTiers({ codex: { opus: 'codex/explicit' } }).errors).toEqual([])
+  })
+})
+
 describe('tiers configuration', () => {
   test('Codex selectors accept only public levels for their own provider', () => {
     for (const tier of ['economy', 'standard', 'premium', 'frontier']) {

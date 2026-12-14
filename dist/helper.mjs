@@ -3796,6 +3796,8 @@ var mintToolId = () => `toolu_rice_${crypto.randomUUID().replaceAll("-", "").sli
 // hooks/family.ts
 var NATIVE_ALIASES = ["haiku", "sonnet", "opus", "fable"];
 var LEVELS = ["economy", "standard", "premium", "frontier"];
+var BOUND_PROVIDERS = ["codex", "claude"];
+var CLAUDE_FAMILY = "claude";
 function isNativeAlias(model2) {
   return model2 !== void 0 && NATIVE_ALIASES.includes(model2);
 }
@@ -3815,12 +3817,17 @@ function parseTiers(value) {
         errors.push(`tiers.${family}.${tier} is not one of default, ${NATIVE_ALIASES.join(", ")}`);
         continue;
       }
-      if (family === "codex" && model2 && typeof model2 === "object" && !Array.isArray(model2)) {
+      if (model2 && typeof model2 === "object" && !Array.isArray(model2)) {
         const selection = model2;
         const level = LEVELS.find((value2) => value2 === selection["tier"]);
-        if (selection["provider"] !== "codex" || !level || Object.keys(selection).length !== 2) {
-          errors.push(`tiers.codex.${tier} must specify provider codex and one tier from ${LEVELS.join(", ")}`);
-        } else entry[tier] = { provider: "codex", tier: level };
+        if (!BOUND_PROVIDERS.includes(family)) errors.push(`tiers.${family}.${tier} has no tier bindings for provider ${family}; use a routed model id`);
+        else if (selection["provider"] !== family || !level || Object.keys(selection).length !== 2) {
+          errors.push(`tiers.${family}.${tier} must specify provider ${family} and one tier from ${LEVELS.join(", ")}`);
+        } else entry[tier] = { provider: family, tier: level };
+        continue;
+      }
+      if (family === CLAUDE_FAMILY) {
+        errors.push(`tiers.${family}.${tier} must be a { provider: "claude", tier } binding`);
         continue;
       }
       if (typeof model2 !== "string" || !model2.includes("/")) {

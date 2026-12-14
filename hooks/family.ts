@@ -8,7 +8,10 @@ export type Tier = NativeAlias | 'default'
 /** Optional per-family tier models from rice-multi-models.json `tiers`. */
 const LEVELS = ['economy', 'standard', 'premium', 'frontier'] as const
 type Level = typeof LEVELS[number]
-type Binding = string | { provider: 'codex'; tier: Level }
+export const nativeAliasForLevel = (level: Level): NativeAlias => NATIVE_ALIASES[LEVELS.indexOf(level)]!
+/** Providers whose tiers the `rice-model-tier` resolver answers. A binding names its own family's provider. */
+export const BOUND_PROVIDERS = ['codex', 'claude'] as const
+type Binding = string | { provider: string; tier: Level }
 export type TierMap = Readonly<Record<string, Partial<Record<Tier, Binding>>>>
 export const CLAUDE_FAMILY = 'claude'
 
@@ -100,7 +103,15 @@ export function spawnDecision(input: SpawnInput, tiers: TierMap, ports: FamilyPo
   const tier = input.requested ?? input.definitionModel
   if (tier !== undefined && ports.isRouted(tier)) return { model: tier, family: familyOf(tier, ports), explicit: true, reason: input.requested === undefined ? 'the agent definition names a routed model' : 'an explicit routed model was requested' }
   if (tier !== undefined && tier !== 'inherit' && !isNativeAlias(tier)) return { family: CLAUDE_FAMILY, explicit: true, reason: 'an explicit native model was requested' }
-  if (parentFamily === CLAUDE_FAMILY) return { family: CLAUDE_FAMILY, explicit: false, reason: 'the parent runs on Claude' }
+  if (parentFamily === CLAUDE_FAMILY) {
+    // A Claude tier binding resolves, at discovery, to a native alias; an unresolved one stops the spawn.
+    const configured = tiers[CLAUDE_FAMILY]
+    const named = tierOf(tier)
+    const chosen = (named ? configured?.[named] : undefined) ?? configured?.default
+    if (typeof chosen === 'object') throw new Error(`Unavailable ${chosen.provider} tier: ${chosen.tier}`)
+    if (chosen !== undefined && isNativeAlias(chosen)) return { model: chosen, family: CLAUDE_FAMILY, explicit: false, reason: 'the parent runs on Claude; its configured tier binding applies' }
+    return { family: CLAUDE_FAMILY, explicit: false, reason: 'the parent runs on Claude' }
+  }
   const model = tierModel(parentFamily, tier === 'inherit' ? undefined : tier, input.parentModel, tiers, ports)
   return model === undefined
     ? { family: parentFamily, explicit: false, reason: `no ${parentFamily} model is available` }
@@ -129,14 +140,16 @@ export function parseTiers(value: unknown): { tiers: TierMap; errors: string[] }
     const entry: Partial<Record<Tier, Binding>> = {}
     for (const [tier, model] of Object.entries(map as Record<string, unknown>)) {
       if (tier !== 'default' && !isNativeAlias(tier)) { errors.push(`tiers.${family}.${tier} is not one of default, ${NATIVE_ALIASES.join(', ')}`); continue }
-      if (family === 'codex' && model && typeof model === 'object' && !Array.isArray(model)) {
+      if (model && typeof model === 'object' && !Array.isArray(model)) {
         const selection = model as Record<string, unknown>
         const level = LEVELS.find(value => value === selection['tier'])
-        if (selection['provider'] !== 'codex' || !level || Object.keys(selection).length !== 2) {
-          errors.push(`tiers.codex.${tier} must specify provider codex and one tier from ${LEVELS.join(', ')}`)
-        } else entry[tier as Tier] = { provider: 'codex', tier: level }
+        if (!(BOUND_PROVIDERS as readonly string[]).includes(family)) errors.push(`tiers.${family}.${tier} has no tier bindings for provider ${family}; use a routed model id`)
+        else if (selection['provider'] !== family || !level || Object.keys(selection).length !== 2) {
+          errors.push(`tiers.${family}.${tier} must specify provider ${family} and one tier from ${LEVELS.join(', ')}`)
+        } else entry[tier as Tier] = { provider: family, tier: level }
         continue
       }
+      if (family === CLAUDE_FAMILY) { errors.push(`tiers.${family}.${tier} must be a { provider: "claude", tier } binding`); continue }
       if (typeof model !== 'string' || !model.includes('/')) { errors.push(`tiers.${family}.${tier} must be a routed model id such as ${family}/<model>`); continue }
       entry[tier as Tier] = model
     }
