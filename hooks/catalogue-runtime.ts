@@ -3,9 +3,43 @@ import { isObject, own, parseConfig } from './config'
 import type { ModelCatalogue } from './catalogue'
 import type { Loaded } from './providers'
 import type { EvaluatorCapacityPort } from './evaluator-runtime'
+import { nativeAliasForLevel } from './family'
 
 type Json = Record<string, unknown>
 const limit = (value: number | null): number | undefined => typeof value === 'number' && Number.isSafeInteger(value) && value > 0 ? value : undefined
+
+/** Resolve every tier binding: Codex against the fresh catalogue, Claude against the native aliases. */
+export async function resolveTierBindings(loaded: Loaded, catalogue: ModelCatalogue, port: EvaluatorCapacityPort, maxAgeMs: number): Promise<Loaded> {
+  return resolveClaudeTiers(await resolveCodexTiers(loaded, catalogue, port, maxAgeMs), port)
+}
+
+/**
+ * The resolver answers Claude tiers with native aliases (fable, opus, sonnet, haiku). The session catalogue lists no
+ * Claude models, so the offered set is the aliases the host accepts. An unresolved binding stays a selector and
+ * refuses the spawn. Provenance elsewhere records the executed exact id.
+ */
+async function resolveClaudeTiers(loaded: Loaded, port: EvaluatorCapacityPort): Promise<Loaded> {
+  const config = loaded.config
+  const claude = config?.tiers?.claude
+  if (!config || !claude) return loaded
+  const entries = Object.entries(claude)
+  const requested = new Set(entries.flatMap(([, value]) => typeof value === 'object' ? [value.tier] : []))
+  if (!requested.size) return loaded
+  const resolved = new Map<string, string>()
+  await Promise.all([...requested].map(async tier => {
+    try {
+      const result = await port.run(['rice-model-tier', 'resolve', '--provider', 'claude', '--tier', tier, '--json'], { stdin: '', timeoutMs: 5000 })
+      if (result.exitCode !== 0) return
+      const reply: unknown = JSON.parse(result.stdout)
+      if (!isObject(reply) || reply.provider !== 'claude' || reply.tier !== tier || typeof reply.model !== 'string' || reply.model !== nativeAliasForLevel(tier)) return
+      resolved.set(tier, reply.model)
+    } catch {
+      // The unresolved selector refuses this tier without disabling other routes.
+    }
+  }))
+  const effective = Object.fromEntries(entries.map(([alias, value]) => [alias, typeof value === 'object' ? resolved.get(value.tier) ?? value : value]))
+  return { ...loaded, config: { ...config, tiers: { ...config.tiers, claude: effective } } }
+}
 
 /** Resolve opted-in tiers once per fresh catalogue. Never send provider configuration to the resolver. */
 export async function resolveCodexTiers(loaded: Loaded, catalogue: ModelCatalogue, port: EvaluatorCapacityPort, maxAgeMs: number): Promise<Loaded> {

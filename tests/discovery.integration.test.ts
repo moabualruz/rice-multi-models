@@ -1222,3 +1222,32 @@ test('the Agent tool description names the discovered ids, and only once', async
   await reload({})
   expect(await describeAgent()).toContain('codex/gpt-6.1-sol')
 })
+
+test('Claude-only bindings expire before spawn and recover after a resolver failure', async () => {
+  const originalClock = host.clock.now
+  const sessionModel = host.session.model
+  let now = observedAt
+  host.clock.now = async () => now
+  host.session.model = async () => 'sonnet'
+  try {
+    config = JSON.stringify({ providers: { fixture: provider('local') }, tiers: {
+      claude: { haiku: { provider: 'claude', tier: 'premium' } },
+    } })
+    const reply = { provider: 'claude', tier: 'premium', model: 'opus' }
+    tierReply = reply
+    await command('reload')
+    const child = () => spawn('sonnet', 'Explore', 'haiku')
+    expect((await child()).received.model).toBe('opus')
+    tierReply = undefined
+    now += 301_000
+    expect((await child()).result.deny).toContain('no subagent was started')
+    tierReply = reply
+    now += 301_000
+    expect((await child()).received.model).toBe('opus')
+  } finally {
+    host.clock.now = originalClock
+    host.session.model = sessionModel
+    tierReply = undefined
+    await reload({})
+  }
+})
