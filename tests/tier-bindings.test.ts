@@ -24,7 +24,7 @@ test('Claude tier bindings resolve to native aliases through the resolver, one c
 })
 
 test('a Claude answer that is not an offered alias, or is for another provider or tier, leaves the selector unresolved', async () => {
-  for (const bad of [{ provider: 'claude', tier: 'economy', model: 'claude-haiku-4-5' }, { provider: 'claude', tier: 'economy', model: 'gpt-6-luna' }, { provider: 'codex', tier: 'economy', model: 'haiku' }, { provider: 'claude', tier: 'premium', model: 'haiku' }, undefined]) {
+  for (const bad of [{ provider: 'claude', tier: 'economy', model: 'fable' }, { provider: 'claude', tier: 'economy', model: 'claude-haiku-4-5' }, { provider: 'claude', tier: 'economy', model: 'gpt-6-luna' }, { provider: 'codex', tier: 'economy', model: 'haiku' }, { provider: 'claude', tier: 'premium', model: 'haiku' }, undefined]) {
     const out = await resolveTierBindings(loadedWith({ claude: { haiku: { provider: 'claude', tier: 'economy' } } }), catalogue, port({ economy: bad }), 300_000)
     expect(out.config?.tiers?.claude?.haiku).toEqual({ provider: 'claude', tier: 'economy' })
   }

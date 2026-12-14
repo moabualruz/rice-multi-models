@@ -10,7 +10,7 @@ import type { EngineInterface, ModelCompleteResult, ModelUsage, Origin, Register
 import { AGENT_TOOL, CARRIER_VALUE, agentLabel, classifyCall, emptyCarrier, entryOf, exactModelIds, forgetEntry, markDescription, pickRequested, recordEntry, unmarkDescription, withDescriptionSuffix } from './agent-model'
 import { BUILTIN_AGENTS, HANDBACK_TOOL, identityLine, isFork, toolFilter } from './agents'
 import type { AgentDef } from './agents'
-import { CLAUDE_FAMILY, familyOf, isNativeAlias, spawnDecision, stepModel } from './family'
+import { BOUND_PROVIDERS, CLAUDE_FAMILY, familyOf, isNativeAlias, spawnDecision, stepModel } from './family'
 import type { FamilyPorts, SpawnDecision, TierMap } from './family'
 import { collectText, helperStep, preferSession, readyLine, sessionHelper, setSessionHelper } from './backend'
 import type { HelperPort } from './backend'
@@ -244,7 +244,7 @@ async function ensureFreshCapacity($: EngineInterface): Promise<void> {
 
 /** Resolve aliases against current offerings before converting them into concrete model IDs. */
 async function ensureFreshTiers($: EngineInterface): Promise<void> {
-  if (Object.values(declared.config?.tiers?.codex ?? {}).some(value => typeof value === 'object')) {
+  if (BOUND_PROVIDERS.some(provider => Object.values(declared.config?.tiers?.[provider] ?? {}).some(value => typeof value === 'object'))) {
     await ensureFreshCapacity($)
   }
 }

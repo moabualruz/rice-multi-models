@@ -3,7 +3,7 @@ import { isObject, own, parseConfig } from './config'
 import type { ModelCatalogue } from './catalogue'
 import type { Loaded } from './providers'
 import type { EvaluatorCapacityPort } from './evaluator-runtime'
-import { NATIVE_ALIASES } from './family'
+import { nativeAliasForLevel } from './family'
 
 type Json = Record<string, unknown>
 const limit = (value: number | null): number | undefined => typeof value === 'number' && Number.isSafeInteger(value) && value > 0 ? value : undefined
@@ -31,7 +31,7 @@ async function resolveClaudeTiers(loaded: Loaded, port: EvaluatorCapacityPort): 
       const result = await port.run(['rice-model-tier', 'resolve', '--provider', 'claude', '--tier', tier, '--json'], { stdin: '', timeoutMs: 5000 })
       if (result.exitCode !== 0) return
       const reply: unknown = JSON.parse(result.stdout)
-      if (!isObject(reply) || reply.provider !== 'claude' || reply.tier !== tier || typeof reply.model !== 'string' || !(NATIVE_ALIASES as readonly string[]).includes(reply.model)) return
+      if (!isObject(reply) || reply.provider !== 'claude' || reply.tier !== tier || typeof reply.model !== 'string' || reply.model !== nativeAliasForLevel(tier)) return
       resolved.set(tier, reply.model)
     } catch {
       // The unresolved selector refuses this tier without disabling other routes.

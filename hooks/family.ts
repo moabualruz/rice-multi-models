@@ -8,6 +8,7 @@ export type Tier = NativeAlias | 'default'
 /** Optional per-family tier models from rice-multi-models.json `tiers`. */
 const LEVELS = ['economy', 'standard', 'premium', 'frontier'] as const
 type Level = typeof LEVELS[number]
+export const nativeAliasForLevel = (level: Level): NativeAlias => NATIVE_ALIASES[LEVELS.indexOf(level)]!
 /** Providers whose tiers the `rice-model-tier` resolver answers. A binding names its own family's provider. */
 export const BOUND_PROVIDERS = ['codex', 'claude'] as const
 type Binding = string | { provider: string; tier: Level }
