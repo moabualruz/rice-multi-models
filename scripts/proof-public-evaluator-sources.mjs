@@ -72,8 +72,11 @@ try {
  assert.deepEqual(observed.inventory.unknown.sources, [])
  assert.equal(observed.inventory.unknown.errors.length, 1)
  assert.equal(JSON.stringify(observed.inventory).includes('OWNED_UNATTESTED_HOOK'), false)
- assert.equal(observed.plugins.some(plugin => plugin.name === 'owned-classic-only'), false, 'an enabled classic-only plugin is not a module-admission event')
- assert.ok(observed.plugins.some(plugin => plugin.name === 'owned-mixed'))
+ // Some hosts report classic-only plugins with an empty module event list. Neither form exposes the Stop hook.
+ const registrations = observed.plugins.filter(plugin => plugin.name === 'owned-classic-only')
+ assert.ok(registrations.length <= 1)
+ for (const plugin of registrations) assert.deepEqual(plugin.events, [], 'classic-only registration declares no module events')
+ assert.deepEqual(observed.plugins.find(plugin => plugin.name === 'owned-mixed')?.events, ['turn.start'])
  assert.deepEqual(observed.stop.settings.hooks ?? {}, {}, 'merged settings do not include loaded plugin/skill hooks')
 } finally {
  terminate()

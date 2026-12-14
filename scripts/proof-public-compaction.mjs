@@ -51,8 +51,8 @@ try {
     await next(e)
     return {deny:'Owned fixture: the Agent result is deliberately unavailable'}
   })
-  let releaseOwnedChild
-  const ownedChildDone=new Promise(resolve=>{releaseOwnedChild=resolve})
+  let releaseOwnedChild: () => void
+  const ownedChildDone=new Promise<void>(resolve=>{releaseOwnedChild=resolve})
   on('turn.complete', {agentId:/[\\s\\S]+/}, async ($, e, next) => {const result=await next(e);releaseOwnedChild();return result})
   on('process.run', async ($, e, next) => {
     if (!e.argv.includes('discover')) return next(e)
