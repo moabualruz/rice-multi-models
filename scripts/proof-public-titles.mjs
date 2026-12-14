@@ -86,7 +86,7 @@ try {
   let source = readFileSync(registerPath, 'utf8')
   const load = 'await loadProviders($)'
   assert.ok(source.includes(load), 'production provider load anchor')
-  source = source.replaceAll(load, `${load}; for (const provider of Object.values(loaded.config.providers)) await $.store.set(TRUST_PREFIX + fingerprint(provider), true)`)
+  source = source.replaceAll(load, `${load}; if (!loaded.config) throw new Error("Fixture provider configuration was not loaded"); for (const provider of Object.values(loaded.config.providers)) await $.store.set(TRUST_PREFIX + fingerprint(provider), true)`)
   const end = source.lastIndexOf('\n}')
   assert.ok(end > 0, 'production register boundary')
   source = source.slice(0, end) + `

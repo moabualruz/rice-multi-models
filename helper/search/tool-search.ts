@@ -3,7 +3,7 @@ import { parseConfig } from '../../hooks/config.ts'
 import { resolve } from '../../hooks/names.ts'
 import type { SearchEndpoint } from '../../hooks/search-config.ts'
 import { publicWebSearchResult, webSearchMapping } from '../../hooks/web-search.ts'
-import type { PublicWebSearchInput, PublicWebSearchResult } from '../../hooks/web-search.ts'
+import type { PublicWebSearchInput, ToolSearchOutcome } from '../../hooks/web-search.ts'
 import { runStep } from '../run.ts'
 import { providerSearch, ollamaSearch } from './provider.ts'
 import { configuredSearch, searchEndpoints, SearchUnavailable } from './endpoints.ts'
@@ -11,8 +11,6 @@ import { configuredSearch, searchEndpoints, SearchUnavailable } from './endpoint
 export type ToolSearchInput = PublicWebSearchInput & {
   wire: StepWire
 }
-export type ToolSearchOutcome = { kind: 'answered'; stage: 'provider-native' | 'configured-service'; result: PublicWebSearchResult }
-  | { kind: 'native-fallback'; stage: 'claude-native'; reason: string; request: PublicWebSearchInput }
 
 type Ports = {
   step: (wire: StepWire, signal: AbortSignal) => AsyncIterable<StepEvent>

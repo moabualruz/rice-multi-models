@@ -1,5 +1,5 @@
 import type { SearchSource } from './protocol.ts'
-import { publicWebSearchResult, webSearchMapping } from './web-search.ts'
+import { publicWebSearchResult, webSearchMapping } from './web-search'
 import type { PublicWebSearchInput, PublicWebSearchResult } from './web-search.ts'
 
 /** The public engine operations only. Credentials remain behind the host handle. */

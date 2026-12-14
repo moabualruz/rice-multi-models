@@ -17,3 +17,5 @@ export type PublicWebFetchResult = {
   url: string
   artifactRead?: { slug: string; ver?: string; seeded?: false }
 }
+
+export type WebFetchOutcome = PublicWebFetchResult | { kind: 'native-fallback'; url: string; prompt: string; offset?: number }

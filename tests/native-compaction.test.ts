@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { compactionPrompt, deriveTemplate, INSTRUCTIONS_MARK, isTemplate, SUMMARY_MARK, summaryBody, summaryMessage, TRANSCRIPT_TOKEN } from '../hooks/native-compaction'
+import { isSummaryRequest, compactionPrompt, deriveTemplate, INSTRUCTIONS_MARK, isTemplate, SUMMARY_MARK, summaryBody, summaryMessage, TRANSCRIPT_TOKEN } from '../hooks/native-compaction'
 import type { CompactionCapture } from '../hooks/native-compaction'
 
 // The engine's texts are stood in for by owned fixtures with the same structure.
@@ -46,3 +46,10 @@ test('the summary is the inside of the summary block, else the reply without its
   expect(summaryBody('   ')).toBeUndefined()
 })
 
+
+test('isolated capture recognizes legacy and summary-only requests without treating a lone tag as a prompt', () => {
+  expect(isSummaryRequest('<analysis> then <summary>')).toBe(true)
+  expect(isSummaryRequest('<example><summary>body</summary></example>')).toBe(true)
+  expect(isSummaryRequest('<summary>body</summary>')).toBe(false)
+  expect(isSummaryRequest('<example><summary>')).toBe(false)
+})

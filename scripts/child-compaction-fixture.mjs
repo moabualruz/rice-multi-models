@@ -48,40 +48,40 @@ export async function runChildCase({ label, native, seeded = true, background = 
     ${record('compact-entry', '{trigger:e.trigger,agentId:e.agentId,messages:e.messages.length}')}
     let result
     try { result = await next(e) } catch (error) {
-      ${record('compact-result', '{agentId:e.agentId,rejected:String(error&&error.message||error)}')}
+      ${record('compact-result', '{agentId:e.agentId,rejected:String(error instanceof Error ? error.message : error)}')}
       throw error
     }
-    ${record('compact-result', '{agentId:e.agentId,skip:result.skip,messages:result.messages&&result.messages.length,usage:result.usage}')}
+    ${record('compact-result', '{agentId:e.agentId,skip:"skip" in result ? result.skip : undefined,messages:"messages" in result ? result.messages?.length : undefined,usage:"usage" in result ? result.usage : undefined}')}
     return result
   })
 `
-  writeFileSync(file, source.slice(0, head) + observer + source.slice(head, close) + `
+  writeFileSync(file, "import { isSummaryRequest } from './native-compaction'\n" + source.slice(0, head) + observer + source.slice(head, close) + `
   on('state.get', {plugin:'rice-multi-models',key:'prefs'}, () => ({value:{value:{effort:null,transport:'auto',helper:'once'},version:0}}))
   on('process.run', async ($, e, next) => {
     if (!e.argv.includes('discover')) return next(e)
     const metadata={contextWindow:100000,maxContextWindow:100000,inputTokenLimit:null,outputTokenLimit:32768,autoCompactTokenLimit:null,inputModalities:['text'],reasoningEfforts:null,tools:null,parallelToolCalls:null}
     return {value:{exitCode:0,stdout:JSON.stringify({models:[${JSON.stringify(PARENT)},${JSON.stringify(CHILD)}].map(model=>({model,label:'Owned',execution:'native provider',source:'owned fixture',observedAt:Date.now(),metadata:model===${JSON.stringify(PARENT)}?{...metadata,contextWindow:500000,maxContextWindow:500000}:metadata})),providers:[{provider:'codex',status:'fresh',source:'owned fixture'}]}),stderr:'',isStdoutTruncated:false,isStderrTruncated:false}}
   })
-  let parentStep=0,childStep=0,summaryCount=0,compacted=0,releaseChild
-  const childDone=new Promise(resolve=>{releaseChild=resolve})
+  let parentStep=0,childStep=0,summaryCount=0,compacted=0,releaseChild: () => void
+  const childDone=new Promise<void>(resolve=>{releaseChild=resolve})
   on('turn.complete',{agentId:/[\\s\\S]+/},async($,e,next)=>{const result=await next(e);releaseChild();return result})
   on('process.spawn', async function* ($, e, next) {
     if (!e.argv.includes('once')) return yield* next(e)
     const req=JSON.parse(e.input||'{}').req
     const last=JSON.stringify(req.transcript.at(-1))
-    const isSummary=last.includes('<analysis>')&&last.includes('<summary>')
+    const isSummary=isSummaryRequest(last)
     const child=req.who!=='main'
     const n=isSummary?++summaryCount:child?++childStep:++parentStep
     if(!isSummary&&!child&&n>1&&${JSON.stringify(background)})await childDone
     if(!isSummary&&!child&&n===1&&${JSON.stringify(!seeded)})await $.env.set('CLAUDE_CODE_MAX_CONTEXT_TOKENS','500000')
     const growth=${JSON.stringify(inputs)}
-    if(isSummary&&${JSON.stringify(summary)}==='ok')compacted++
-    const input=child?(compacted>0?12000:growth[Math.min(n-1,growth.length-1)]):1000
+    if(isSummary&&String(${JSON.stringify(summary)})==='ok')compacted++
+    const input=child?(compacted>0?12000:growth[Math.min(n-1,growth.length-1)]!):1000
     await $.fs.write(${JSON.stringify(wires)}+'/'+crypto.randomUUID()+'.json',JSON.stringify({who:req.who,target:req.target,n,summary:isSummary,input,messages:req.transcript.length,hasSummary:JSON.stringify(req.transcript).includes(${JSON.stringify(SUMMARY_MARK)})}))
     const tool=!isSummary&&!child&&n===1?{type:'tool_use',id:'toolu_owned_child',name:'Agent',input:{description:'Owned compaction child',prompt:'Read the owned file repeatedly while preserving approval pending.',subagent_type:'general-purpose',model:${JSON.stringify(CHILD)},run_in_background:${JSON.stringify(background)}}}:!isSummary&&child&&n<growth.length?{type:'tool_use',id:'toolu_owned_read_'+n,name:'Read',input:{file_path:${JSON.stringify(join(home, 'owned.txt'))}}}:undefined
     const text=isSummary?'<analysis>owned</analysis>\\n<summary>\\n${SUMMARY_MARK} approval pending\\n</summary>':child?'OWNED_CHILD_DONE':'OWNED_PARENT_DONE'
-    const failed=isSummary&&${JSON.stringify(summary)}==='error'
-    const body=isSummary&&${JSON.stringify(summary)}==='empty'?[]:[{type:'text',text}]
+    const failed=isSummary&&String(${JSON.stringify(summary)})==='error'
+    const body=isSummary&&String(${JSON.stringify(summary)})==='empty'?[]:[{type:'text',text}]
     const events=failed?[{type:'error',kind:'response',text:'owned summary failure'}]:[...(tool?[tool]:body),{type:'usage',in:isSummary?10000:${JSON.stringify(cache)}?1000:input,out:20,cacheRead:!isSummary&&${JSON.stringify(cache)}?input-1000:0,cacheWrite:0},{type:'stop',reason:tool?'tool_use':'end_turn'}]
     for(const event of events)yield {stream:'stdout',text:JSON.stringify(event)+'\\n'}
     return {value:{code:failed?1:0,signal:null}}

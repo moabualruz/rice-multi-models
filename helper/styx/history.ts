@@ -14,11 +14,8 @@ export type Image = { type: 'image'; source: { type: 'url'; url: string } | { ty
 export type Document = { type: 'document'; title?: string; source: { type: 'base64'; media_type: 'application/pdf'; data: string } | { type: 'text'; media_type: 'text/plain'; data: string } }
 type ToolUse = { type: 'tool_use'; id: string; name: string; input: Record<string, unknown> }
 type ToolResult = { type: 'tool_result'; tool_use_id: string; content: (Text | Image | Document)[]; is_error: boolean }
-// A thinking block as the model sent it, to be sent back whole: its text and signature, or the data of a
-// redacted one.
-export type Thinking = { type: 'thinking'; thinking: string; signature: string } | { type: 'redacted_thinking'; data: string }
-// A thinking block and its place in its turn: how many of the turn's text and tool_use blocks came before it.
-export type Placed = { at: number; block: Thinking }
+import type { Placed, Thinking } from '../../hooks/continuation'
+export type { Placed, Thinking } from '../../hooks/continuation'
 // `unsealed` marks an assistant turn with tool calls whose thinking blocks were asked for and not held.
 export type Message = { role: 'user' | 'assistant'; content: (Text | Image | Document | ToolUse | ToolResult | Thinking)[]; unsealed?: true }
 

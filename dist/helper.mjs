@@ -10480,6 +10480,9 @@ var runDirectWebFetch = runPreNativeDirectWebFetch;
 var TRANSCRIPT_TOKEN = "{{transcript}}";
 var SUMMARY_MARK = "RICECAPTURESUMMARYBODY";
 var INSTRUCTIONS_MARK = "ZZRICECAPTUREINSTRUCTIONSZZ";
+function isSummaryRequest(text2) {
+  return text2.includes("<summary>") && (text2.includes("<analysis>") || text2.includes("<example>") && text2.includes("</summary>"));
+}
 function deriveTemplate(capture) {
   const { plain, custom } = capture;
   const added = custom.length - plain.length;
@@ -10733,7 +10736,7 @@ async function captureCompaction(outer) {
     script: ["capture one", "/compact", "capture two", `/compact ${INSTRUCTIONS_MARK}`],
     answer: (parsed) => {
       const last = textOf(parsed.messages?.at(-1)?.content);
-      const summary2 = last.includes("<analysis>") && last.includes("<summary>");
+      const summary2 = isSummaryRequest(last);
       if (summary2) prompts.push(last);
       return { text: summary2 ? `<analysis>analysis</analysis>
 <summary>

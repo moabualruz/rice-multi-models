@@ -53,8 +53,8 @@ try {
   for (const directory of ['.claude-plugin', 'hooks', 'types', 'dist', 'scripts']) cpSync(join(root, directory), join(plugin, directory), { recursive: true })
   const file = join(plugin, 'hooks/register.ts')
   let source = readFileSync(file, 'utf8')
-  source = source.replace('export const register: Register = on => {', `const ownedSpawns=[];
-async function recordOwnedSpawn($,e,result){ownedSpawns.push({type:e.subagentType,background:e.background,resume:!!e.resume,fork:e.fork,parent:e.parentAgentId??null,permissionMode:e.permissionMode??null,model:result.model,agentId:result.agentId});await $.fs.write(${JSON.stringify(lifecycle)},JSON.stringify(ownedSpawns));}
+  source = source.replace('export const register: Register = on => {', `const ownedSpawns: unknown[]=[];
+async function recordOwnedSpawn($: EngineInterface,e: {subagentType:string; background?:boolean; resume?:unknown; fork?:boolean; parentAgentId?:string; permissionMode?:unknown},result:{model?:string;agentId?:string}){ownedSpawns.push({type:e.subagentType,background:e.background,resume:!!e.resume,fork:e.fork,parent:e.parentAgentId??null,permissionMode:e.permissionMode??null,model:result.model,agentId:result.agentId});await $.fs.write(${JSON.stringify(lifecycle)},JSON.stringify(ownedSpawns));}
 export const register: Register = on => {`)
   const resumeAnchor = '      const result = await next(e)\n      if (result.agentId && result.model)'
   assert.ok(source.includes(resumeAnchor), 'native resume observation boundary exists')
@@ -67,9 +67,9 @@ export const register: Register = on => {`)
   // Test-only hooks appended to the copied mod: a fixed discovery and a stub for the helper's one-shot step. They
   // write one evidence file per step and answer the main model's first step with the four parallel Agent calls.
   source = source.slice(0, close) + `
-  let ownedStage=0,ownedBackground,ownedBackgroundDone=false,ownedResumedDone=false;
-  let releaseBackground,releaseResume;
-  const waitBackground=new Promise(resolve=>{releaseBackground=resolve}),waitResume=new Promise(resolve=>{releaseResume=resolve});
+  let ownedStage=0,ownedBackground: string | undefined,ownedBackgroundDone=false,ownedResumedDone=false;
+  let releaseBackground: () => void,releaseResume: () => void;
+  const waitBackground=new Promise<void>(resolve=>{releaseBackground=resolve}),waitResume=new Promise<void>(resolve=>{releaseResume=resolve});
   on('turn.complete',async($,e,next)=>{const result=await next(e);if(e.agentId===ownedBackground){if(ownedBackgroundDone){ownedResumedDone=true;releaseResume();}else{ownedBackgroundDone=true;releaseBackground();}}return result;});
   on('state.get', {plugin:'rice-multi-models',key:'prefs'}, () => ({value:{value:{effort:null,transport:'auto',helper:'once'},version:0}}))
   on('process.run', async ($, e, next) => {
@@ -86,7 +86,7 @@ export const register: Register = on => {`)
     const tag=/Owned ([A-Z])(?: \\([^)]*\\))?$/.exec(description)?.[1];
     if(tag==='B')ownedBackground=req.who;
     await $.fs.write(${JSON.stringify(evidence)}+'/'+name+'.json',JSON.stringify({who:req.who,target:req.target,transcript,tools:req.tools,tag}))
-    const call=(id,model,tag)=>({type:'tool_use',id,name:'Agent',input:{description:'Owned '+tag,prompt:'OWNED_CHILD_'+tag,subagent_type:tag==='F'?'fork':'general-purpose',...(model?{model}:{}),run_in_background:tag==='B',...(tag==='B'?{name:'owned-background'}:{})}})
+    const call=(id:string,model:string | undefined,tag:string)=>({type:'tool_use',id,name:'Agent',input:{description:'Owned '+tag,prompt:'OWNED_CHILD_'+tag,subagent_type:tag==='F'?'fork':'general-purpose',...(model?{model}:{}),run_in_background:tag==='B',...(tag==='B'?{name:'owned-background'}:{})}})
     let events;
     if(req.who==='main'&&ownedStage++===0)events=[call('toolu_owned_a','codex/owned-child','A'),call('toolu_owned_b','codex/owned-other','B'),call('toolu_owned_c','sonnet','C'),call('toolu_owned_d','codex/not-discovered','D'),call('toolu_owned_f',undefined,'F'),{type:'usage',in:10,out:2,cacheRead:0,cacheWrite:0},{type:'stop',reason:'tool_use'}];
     else if(req.who==='main'&&ownedStage===2){if(!ownedBackgroundDone)await waitBackground;events=[{type:'tool_use',id:'toolu_owned_resume',name:'SendMessage',input:{to:ownedBackground,message:'OWNED_RESUME_B',summary:'Resume the owned background model'}},{type:'stop',reason:'tool_use'}];}
@@ -97,7 +97,7 @@ export const register: Register = on => {`)
 ` + source.slice(close)
   writeFileSync(file, source)
   const checked = spawnSync(native, ['plugin', 'validate', '--strict', plugin], { cwd: home, env, encoding: 'utf8', timeout: 20_000 })
-  assert.equal(checked.status, 0, (checked.stdout + checked.stderr).split('\n').filter(line => /modules|register|Found.*error|Validation failed/.test(line)).join('\n').slice(0, 4000))
+  assert.equal(checked.status, 0, (checked.stdout + checked.stderr).split('\n').filter(line => /error TS|Found.*error|Validation failed/.test(line)).join('\n').slice(0, 4000))
   child = spawn(native, ['-p', '--model', 'codex/owned-public', '--plugin-dir', plugin, '--setting-sources', 'user', '--permission-mode', 'bypassPermissions', '--strict-mcp-config', '--mcp-config', '{"mcpServers":{}}', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose'], { cwd: home, env, detached: process.platform !== 'win32', stdio: ['pipe', 'pipe', 'pipe'] })
   console.log(JSON.stringify({ phase: 'routed-session', ownedPid: child.pid, claude: installedVersion }))
   let stdout = '', stderr = ''

@@ -51,8 +51,8 @@ try {
     await next(e)
     return {deny:'Owned fixture: the Agent result is deliberately unavailable'}
   })
-  let releaseOwnedChild
-  const ownedChildDone=new Promise(resolve=>{releaseOwnedChild=resolve})
+  let releaseOwnedChild: () => void
+  const ownedChildDone=new Promise<void>(resolve=>{releaseOwnedChild=resolve})
   on('turn.complete', {agentId:/[\\s\\S]+/}, async ($, e, next) => {const result=await next(e);releaseOwnedChild();return result})
   on('process.run', async ($, e, next) => {
     if (!e.argv.includes('discover')) return next(e)
@@ -64,7 +64,7 @@ try {
     const wire=JSON.parse(e.input || '{}')
     // Main and background child sessions can report concurrently, so each owns its wire file.
     const last=JSON.stringify(wire.req.transcript.at(-1))
-    const summary=last.includes('<analysis>')&&last.includes('<summary>')
+    const summary=isSummaryRequest(last)
     const row={target:wire.req.target,who:wire.req.who,summary,prompt:JSON.stringify(wire.req.transcript),messages:wire.req.transcript.length,last,system:wire.req.system.slice(0,200),maxTokens:wire.req.native?.maxTokens}
     await $.fs.write(${JSON.stringify(wireDirectory)} + '/' + crypto.randomUUID() + '.json',JSON.stringify(row))
     const text=summary?'<analysis>owned analysis</analysis>\\n<summary>\\nOWNED_PRODUCT_SUMMARY: Preserve /repo/task.ts; approval remains pending.\\n</summary>':'OWNED_PRODUCT_ANSWER'
@@ -78,7 +78,7 @@ try {
     return {value:{code:0,signal:null}}
   })
 ` + source.slice(close)
-  writeFileSync(file, source)
+  writeFileSync(file, "import { isSummaryRequest } from './native-compaction'\n" + source)
   const env = Object.fromEntries(['PATH', 'PATHEXT', 'SystemRoot', 'SystemDrive', 'WINDIR', 'ComSpec', 'TEMP', 'TMP', 'TMPDIR', 'LANG', 'LC_ALL', 'ProgramFiles', 'ProgramFiles(x86)', 'CLAUDE_CODE_GIT_BASH_PATH'].filter(name => process.env[name] !== undefined).map(name => [name, process.env[name]]))
   Object.assign(env, { HOME: fixture, USERPROFILE: fixture, CLAUDE_CONFIG_DIR: config, CODEX_HOME: join(fixture, '.codex'), ANTHROPIC_API_KEY: 'owned-no-network', ANTHROPIC_BASE_URL: 'http://127.0.0.1:1', DISABLE_AUTOUPDATER: '1', CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1' })
   const validationStarted = performance.now()

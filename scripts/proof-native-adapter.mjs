@@ -5,6 +5,7 @@
 // the run.
 // Usage: node scripts/proof-native-adapter.mjs [phase] [--public-hooks]
 // (`--public-hooks` is accepted for existing callers; it is the only mode.)
+import { isSummaryRequest } from '../hooks/native-compaction.ts'
 import assert from 'node:assert/strict'
 import { cpSync, existsSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
@@ -58,8 +59,7 @@ const provider = createServer(async (request, response) => {
     response.writeHead(400, { 'content-type': 'application/json' })
     response.end(JSON.stringify({ error: { message: 'Owned fixture: input exceeds the model context window', type: 'invalid_request_error', code: 'context_length_exceeded' } })); return
   }
-  // The engine's own summary prompt, which the routed compaction sends, asks for the two blocks its answer is read by.
-  const compaction = text.includes('<analysis>') && text.includes('<summary>')
+  const compaction = isSummaryRequest(text)
   if (protocols.includes(family) && family !== 'openai') {
     observations.push({ phase, kind: 'provider', family, model: body.model ?? 'main', path: request.url.split('?')[0], compaction, nativeCredentials: !!(request.headers.authorization && request.headers.authorization !== 'Bearer owned-bedrock-fixture' || request.headers['x-api-key'] || request.headers['x-goog-api-key']) })
     if (family === 'bedrock') { response.setHeader('content-type', 'application/vnd.amazon.eventstream'); response.end(readFileSync(join(root, 'helper/styx/codecs/fixtures/bedrock/text.eventstream'))); return }

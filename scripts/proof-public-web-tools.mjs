@@ -86,7 +86,7 @@ try {
   // The production tool.check and tool.call web replacement flow is unchanged.
   const registerFile = join(plugin, 'hooks/register.ts')
   let source = readFileSync(registerFile, 'utf8')
-  source = source.replaceAll('await loadProviders($)', 'await loadProviders($); for (const provider of Object.values(loaded.config.providers)) await $.store.set(TRUST_PREFIX + fingerprint(provider), true)')
+  source = source.replaceAll('await loadProviders($)', 'await loadProviders($); if (!loaded.config) throw new Error("Fixture provider configuration was not loaded"); for (const provider of Object.values(loaded.config.providers)) await $.store.set(TRUST_PREFIX + fingerprint(provider), true)')
   source = source.replace('const gate = await webToolGate.finish(ticket, nativeResult, (question, options) => $.ui.ask(question, options), next.signal)', `const proofCase = JSON.parse(await $.fs.read(${JSON.stringify(phaseFile)})); const gate = await webToolGate.finish(ticket, nativeResult, async () => proofCase.askAnswer, proofCase.cancelBeforeApproval ? AbortSignal.abort() : next.signal)`)
   const close = source.lastIndexOf('\n}')
   assert.ok(close > 0)
