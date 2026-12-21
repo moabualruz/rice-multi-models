@@ -3,8 +3,8 @@
   "node": ">=22",
   "websocket": {
     "name": "ws",
-    "version": "8.22.0",
+    "version": "8.23.4",
     "license": "MIT"
   },
-  "sha256": "e190c8b928207396ba8be279bc19e2a3725fbcffd238632468dcd159ba0b803e"
+  "sha256": "23c07714501771a74dc4f003c3dadcb56085016ac11df1b5380886c861f8c6fb"
 }
